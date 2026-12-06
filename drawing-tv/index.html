@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>우리 집 그림 산</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 아이 그림이 주인공인 따뜻한 놀이터, 어른 손이 거의 안 가는 단순함
+   IDEA: 그림책 속 산 풍경 무대, 종이에서 오려낸 그림 친구들이 뛰어노는 곳
+   PICTURE: 전체 화면 캔버스 위 겹겹의 산, 구름, 해, 그림 친구들
+   COLOUR/TYPE: 하늘 #8fd3ff, 산 초록 #3f9b5a, 해 노랑 #ffcc3d; Jua 제목 + Gowun Dodum 본문
+   LAYOUT: #tv = 꽉 찬 무대, 기본 = 폰 한 칸 업로드 화면 */
+:root{color-scheme:light dark;--bg:light-dark(#eaf7ff,#0f2233);--ink:light-dark(#173042,#eaf6ff);--card:light-dark(#fff,#18324a);--line:light-dark(#cfe6f5,#2a4b66);--go:#2f8f4e;--sun:#ffcc3d;--accent:#ff6b4a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Gowun Dodum",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.btn,.big{font-family:Jua,"Gowun Dodum",sans-serif;font-weight:400}
+#stage{position:fixed;inset:0;display:none;background:#8fd3ff;cursor:none}
+#stage canvas{width:100%;height:100%;display:block}
+body.tv #stage{display:block}body.tv #phone{display:none}
+#hud{position:absolute;right:24px;top:18px;transition:opacity .4s;display:flex;gap:10px;align-items:center;cursor:default;opacity:.85}
+#hud button{font:20px Jua,sans-serif;border:0;border-radius:999px;padding:10px 18px;background:#ffffffcc;color:#173042;cursor:pointer}
+#hud button:focus-visible{outline:4px solid var(--sun)}
+#tvmsg{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;color:#fff;font:clamp(26px,4vw,56px)/1.2 Jua,sans-serif;text-shadow:0 3px 0 #0003;pointer-events:none}
+#tvmsg small{display:block;font-size:.45em;margin-top:10px}
+#phone{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:clamp(32px,9vw,44px);line-height:1.05;margin:8px 0 4px;text-wrap:balance}
+.lead{margin:0 0 18px;opacity:.8}
+.hero{position:relative;border-radius:24px;overflow:hidden;aspect-ratio:4/3;background:linear-gradient(#8fd3ff,#cdefff);border:3px dashed #ffffffaa;display:grid;place-items:center;cursor:pointer}
+.hero svg{position:absolute;inset:auto 0 0 0;width:100%;height:55%}
+.hero .big{position:relative;z-index:1;font-size:clamp(26px,7vw,34px);color:#173042;background:#fffd;padding:12px 22px;border-radius:999px;box-shadow:0 6px 0 #0002}
+.hero img{position:relative;z-index:1;max-width:80%;max-height:80%;filter:drop-shadow(0 8px 6px #0004)}
+.hero.checker{background:repeating-conic-gradient(#fff 0 25%,#e8f3fa 0 50%) 0 0/24px 24px}
+input[type=file]{display:none}
+label.f{display:block;font-size:15px;margin:16px 0 6px;font-weight:700}
+input[type=text]{width:100%;font:16px "Gowun Dodum",sans-serif;padding:12px 14px;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.btn{font-size:20px;border:0;border-radius:16px;padding:12px 20px;min-height:48px;cursor:pointer;background:var(--card);color:var(--ink);border:2px solid var(--line)}
+.btn.go{background:var(--go);color:#fff;border-color:var(--go);flex:1}
+.btn:disabled{opacity:.5;cursor:default}
+.tog{display:flex;align-items:center;gap:8px;font-size:15px;min-height:44px}
+.tog input{width:22px;height:22px;accent-color:var(--go)}
+.slider{display:flex;align-items:center;gap:10px;font-size:14px;width:100%}
+.slider input{flex:1;accent-color:var(--go)}
+#status{min-height:1.6em;margin-top:12px;font-weight:700}
+#status.err{color:var(--accent)}
+h2{font-size:26px;margin:34px 0 10px}
+#gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:10px;text-align:center}
+.card img{width:100%;aspect-ratio:1;object-fit:contain}
+.card b{display:block;font-weight:400;font-family:Jua,sans-serif;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card button{margin-top:6px;font:14px "Gowun Dodum",sans-serif;border:0;background:none;color:var(--accent);cursor:pointer;min-height:36px;padding:0 10px}
+.empty{opacity:.7;grid-column:1/-1;padding:18px;text-align:center;border:2px dashed var(--line);border-radius:18px}
+.tvlink{display:inline-flex;align-items:center;font:18px Jua,sans-serif;text-decoration:none;color:#fff;background:#173042;padding:10px 16px;border-radius:999px;min-height:44px}
+.note{font-size:14px;opacity:.75;margin-top:28px}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas>
+  <div id="tvmsg">그림 친구를 기다리는 중<small>폰에서 그림을 찍어 올려 주세요</small></div>
+  <div id="hud"><button id="fs" type="button">전체 화면</button><button id="back" type="button">폰 화면으로</button></div>
+</div>
+
+<main id="phone">
+  <div class="top"><h1>우리 집 그림 산</h1><a class="tvlink" href="#tv" id="gotv">TV 화면</a></div>
+  <p class="lead">그림을 찍어 올리면 TV 속 산으로 뛰어가요.</p>
+
+  <div class="hero" id="pick" role="button" tabindex="0" aria-label="그림 사진 찍기">
+    <svg viewBox="0 0 400 160" preserveAspectRatio="none" aria-hidden="true"><path d="M0 160V90l70-60 60 50 70-75 80 70 50-40 70 55v70z" fill="#5fae73"/><path d="M0 160v-40c80-30 160 10 240-10s120-20 160 0v50z" fill="#3f9b5a"/></svg>
+    <span class="big" id="pickTxt">그림 찍기</span>
+  </div>
+  <input type="file" id="file" accept="image/*" capture="environment">
+
+  <div class="row">
+    <label class="tog"><input type="checkbox" id="cut" checked> 종이 배경 지우기</label>
+    <div class="slider" id="sens"><span>지우는 정도</span><input type="range" id="thr" min="20" max="110" value="60" aria-label="지우는 정도"></div>
+  </div>
+
+  <label class="f" for="nm">이름 (그린 사람이나 캐릭터)</label>
+  <input type="text" id="nm" maxlength="20" placeholder="예: 서연이의 공룡">
+
+  <div class="row"><button class="btn" id="redo" type="button">다시 찍기</button><button class="btn go" id="send" type="button" disabled>TV로 보내기</button></div>
+  <div id="status" role="status"></div>
+
+  <h2>산에 사는 친구들</h2>
+  <div id="gal"><div class="empty">아직 친구가 없어요. 첫 그림을 올려 보세요.</div></div>
+
+  <p class="note">TV에서는 이 페이지를 열고 오른쪽 위 <b>TV 화면</b>을 누르세요. 같은 Claude 계정으로 로그인되어 있어야 그림이 함께 보여요. 흰 종이에 진하게 그린 그림일수록 깔끔하게 오려져요.</p>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const MAX=16;               // 무대에 동시에 나오는 친구 수
+let db=null, assets=null, docs=[], raw=null, cutBlob=null, busy=false;
+
+/* ---------- 모드 전환 ---------- */
+function mode(){document.body.classList.toggle('tv',location.hash==='#tv');if(location.hash==='#tv')resize();}
+addEventListener('hashchange',mode);
+$('back').onclick=()=>{location.hash='';};
+$('fs').onclick=()=>{const el=document.documentElement;try{(el.requestFullscreen?el.requestFullscreen():el.webkitRequestFullscreen())?.catch?.(()=>{})}catch(e){}};
+let hudT;$('stage').addEventListener('pointermove',()=>{$('hud').style.opacity=.85;$('stage').style.cursor='default';clearTimeout(hudT);hudT=setTimeout(()=>{$('hud').style.opacity=0;$('stage').style.cursor='none'},3000)});
+
+/* ---------- 폰: 사진 → 종이 지우기 ---------- */
+const pick=$('pick'), file=$('file');
+pick.onclick=()=>file.click();
+pick.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();file.click()}};
+$('redo').onclick=()=>file.click();
+file.onchange=async()=>{const f=file.files[0];if(!f)return;setStatus('그림을 오리는 중…');
+  try{raw=await loadImg(f);await process();setStatus('')}catch(e){setStatus('사진을 읽지 못했어요. 다시 찍어 주세요.',1)}file.value=''};
+$('cut').onchange=()=>{$('sens').style.display=$('cut').checked?'':'none';raw&&process()};
+let thrT;$('thr').oninput=()=>{clearTimeout(thrT);thrT=setTimeout(()=>raw&&process(),120)};
+
+function loadImg(f){return new Promise((ok,no)=>{const u=URL.createObjectURL(f),i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=u})}
+
+async function process(){
+  const S=640, s=Math.min(1,S/Math.max(raw.naturalWidth,raw.naturalHeight));
+  const w=Math.round(raw.naturalWidth*s),h=Math.round(raw.naturalHeight*s);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});
+  x.drawImage(raw,0,0,w,h);
+  let out=c;
+  if($('cut').checked){
+    const d=x.getImageData(0,0,w,h),p=d.data,thr=+$('thr').value;
+    // 종이 색: 가장자리 픽셀들의 밝은 쪽 평균 (조명 그라데이션에 강하게 블록별 추정)
+    const B=8,bw=Math.ceil(w/B),bh=Math.ceil(h/B),paper=[];
+    for(let by=0;by<B;by++)for(let bx=0;bx<B;bx++){let r=0,g=0,b=0,n=0,best=[];
+      for(let y=by*bh;y<Math.min(h,(by+1)*bh);y+=3)for(let xx=bx*bw;xx<Math.min(w,(bx+1)*bw);xx+=3){const i=(y*w+xx)*4;best.push(p[i]+p[i+1]+p[i+2]<<0|0);}
+      best.sort((a,b)=>b-a);const cut=best[Math.floor(best.length*.2)]||0;
+      for(let y=by*bh;y<Math.min(h,(by+1)*bh);y+=3)for(let xx=bx*bw;xx<Math.min(w,(bx+1)*bw);xx+=3){const i=(y*w+xx)*4;if(p[i]+p[i+1]+p[i+2]>=cut){r+=p[i];g+=p[i+1];b+=p[i+2];n++}}
+      paper.push(n?[r/n,g/n,b/n]:null)}
+    // 가장자리 블록으로 전체 종이 색을 잡고, 그와 많이 다른 블록(그림이 꽉 찬 곳)은 전체 색으로 대체
+    const edge=paper.filter((v,k)=>v&&(k%B===0||k%B===B-1||k<B||k>=B*B-B)).sort((a,b)=>(b[0]+b[1]+b[2])-(a[0]+a[1]+a[2]));
+    const gp=edge[Math.floor(edge.length/3)]||[245,245,245];
+    for(let k=0;k<paper.length;k++){const v=paper[k];if(!v||Math.hypot(v[0]-gp[0],v[1]-gp[1],v[2]-gp[2])>45)paper[k]=gp}
+    let minX=w,minY=h,maxX=0,maxY=0;
+    for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){const i=(y*w+xx)*4,pc=paper[Math.min(B-1,(y/bh)|0)*B+Math.min(B-1,(xx/bw)|0)];
+      const dd=Math.hypot(p[i]-pc[0],p[i+1]-pc[1],p[i+2]-pc[2]);
+      const a=dd<thr*.6?0:dd>thr?255:Math.round((dd-thr*.6)/(thr*.4)*255);
+      p[i+3]=a; if(a>120){if(xx<minX)minX=xx;if(xx>maxX)maxX=xx;if(y<minY)minY=y;if(y>maxY)maxY=y}}
+    x.putImageData(d,0,0);
+    if(maxX>minX&&maxY>minY){const pad=6;minX=Math.max(0,minX-pad);minY=Math.max(0,minY-pad);maxX=Math.min(w-1,maxX+pad);maxY=Math.min(h-1,maxY+pad);
+      out=document.createElement('canvas');out.width=maxX-minX+1;out.height=maxY-minY+1;out.getContext('2d').drawImage(c,minX,minY,out.width,out.height,0,0,out.width,out.height)}
+  }
+  cutBlob=await new Promise(r=>out.toBlob(r,'image/png'));
+  pick.classList.toggle('checker',$('cut').checked);
+  pick.querySelector('img')?.remove();$('pickTxt').style.display='none';
+  const im=new Image();im.alt='오린 그림 미리보기';im.src=URL.createObjectURL(cutBlob);pick.appendChild(im);
+  $('send').disabled=false;
+}
+
+function setStatus(t,err){const s=$('status');s.textContent=t;s.className=err?'err':''}
+
+$('send').onclick=async()=>{
+  if(!cutBlob||busy)return;busy=true;$('send').disabled=true;
+  const name=$('nm').value.trim().slice(0,20)||'이름 없는 친구';
+  try{
+    if(db&&assets){setStatus('TV로 보내는 중…');
+      const a=await assets.upload(cutBlob);
+      await db.collection('drawings').add({asset:a.id,name,created:Date.now(),seed:Math.random()});
+      setStatus('보냈어요! TV를 보세요.');
+    }else{ // 저장소가 없으면 이 기기 무대에만 추가
+      localAdd({id:'l'+Date.now(),url:URL.createObjectURL(cutBlob),name,created:Date.now(),seed:Math.random()});
+      setStatus('이 기기에서만 보여요. 로그인된 상태로 열면 TV로 보낼 수 있어요.',1);
+    }
+    resetPick();
+  }catch(e){setStatus(e&&e.code==='quota_exceeded'?'저장 공간이 꽉 찼어요. 아래에서 오래된 그림을 지워 주세요.':'보내지 못했어요. 잠시 후 다시 눌러 주세요.',1);$('send').disabled=false}
+  busy=false;
+};
+function resetPick(){cutBlob=null;raw=null;pick.querySelector('img')?.remove();$('pickTxt').style.display='';pick.classList.remove('checker');$('nm').value='';$('send').disabled=true}
+
+/* ---------- 갤러리 ---------- */
+function renderGal(){
+  const g=$('gal');g.textContent='';
+  if(!docs.length){const e=document.createElement('div');e.className='empty';e.textContent='아직 친구가 없어요. 첫 그림을 올려 보세요.';g.appendChild(e);return}
+  for(const d of docs){const c=document.createElement('div');c.className='card';
+    const im=new Image();im.alt=d.name;im.src=d.url;im.loading='lazy';
+    const b=document.createElement('b');b.textContent=d.name;
+    const x=document.createElement('button');x.type='button';x.textContent='산에서 내보내기';
+    x.onclick=async()=>{if(x.dataset.sure!=='1'){x.dataset.sure='1';x.textContent='정말 지울까요?';setTimeout(()=>{x.dataset.sure='';x.textContent='산에서 내보내기'},3000);return}
+      if(d.id[0]==='l'){docs=docs.filter(o=>o!==d);sync();return}
+      try{await db.collection('drawings').doc(d.id).delete();if(d.asset&&assets)assets.delete(d.asset).catch(()=>{})}catch(e){setStatus('지우지 못했어요.',1)}};
+    c.append(im,b,x);g.appendChild(c)}
+}
+function localAdd(d){docs.unshift(d);sync()}
+function sync(){renderGal();syncStage()}
+
+/* ---------- 무대 (TV) ---------- */
+const cv=$('cv'),ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1,bg=null,fg=null,clouds=[],sprites=new Map(),fx=[],t0=performance.now();
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function rnd(a,b){return a+Math.random()*(b-a)}
+function ridge(c,base,amp,seed,step){const pts=[];let s=seed;for(let x=-step;x<=W+step;x+=step){s=(s*9301+49297)%233280;pts.push([x,base-amp*(0.35+0.65*s/233280)])}
+  c.moveTo(-step,H);for(let i=0;i<pts.length;i++){const[p,q]=[pts[i],pts[i+1]||pts[i]];c.quadraticCurveTo(p[0],p[1],(p[0]+q[0])/2,(p[1]+q[1])/2)}c.lineTo(W+step,H);c.closePath();return pts}
+function paintBg(){
+  bg=document.createElement('canvas');bg.width=W*DPR;bg.height=H*DPR;const c=bg.getContext('2d');c.scale(DPR,DPR);
+  let g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,'#5ab8f2');g.addColorStop(.6,'#bfe8ff');g.addColorStop(1,'#e8f8ff');c.fillStyle=g;c.fillRect(0,0,W,H);
+  // 해
+  const sx=W*.82,sy=H*.18,sr=Math.min(W,H)*.07;g=c.createRadialGradient(sx,sy,sr*.2,sx,sy,sr*3);g.addColorStop(0,'#fff6c8');g.addColorStop(.35,'#ffe58a88');g.addColorStop(1,'#ffe58a00');c.fillStyle=g;c.fillRect(0,0,W,H);
+  c.fillStyle='#ffd23f';c.beginPath();c.arc(sx,sy,sr,0,7);c.fill();
+  // 먼 산 (눈 덮인 봉우리)
+  const layers=[[H*.52,H*.3,'#9cc3dd','#b9d6ea',7,W/5],[H*.6,H*.26,'#6fa98e','#86bd9f',3,W/7],[H*.7,H*.18,'#4f9a62','#5fae73',11,W/9]];
+  layers.forEach(([base,amp,col,lt,seed,step],li)=>{c.beginPath();const pts=ridge(c,base,amp,seed,step);g=c.createLinearGradient(0,base-amp,0,H);g.addColorStop(0,lt);g.addColorStop(1,col);c.fillStyle=g;c.fill();
+    if(li===0){c.fillStyle='#ffffffdd';pts.forEach(([x,y])=>{if(y<base-amp*.75){c.beginPath();c.moveTo(x,y);c.lineTo(x-step*.16,y+amp*.18);c.quadraticCurveTo(x,y+amp*.12,x+step*.16,y+amp*.18);c.closePath();c.fill()}})}});
+  // 나무
+  for(let i=0;i<Math.round(W/40);i++){const x=rnd(0,W),y=H*.7+rnd(-10,30),s=rnd(.7,1.3)*H*.05;c.fillStyle='#2f7d47';c.beginPath();c.moveTo(x,y-s*1.6);c.lineTo(x-s*.55,y);c.lineTo(x+s*.55,y);c.fill();c.fillStyle='#38904f';c.beginPath();c.moveTo(x,y-s*1.6);c.lineTo(x+s*.55,y);c.lineTo(x,y);c.fill()}
+  // 뛰노는 풀밭
+  g=c.createLinearGradient(0,H*.74,0,H);g.addColorStop(0,'#8fd16a');g.addColorStop(1,'#5daa45');c.fillStyle=g;c.beginPath();c.moveTo(0,H*.78);c.quadraticCurveTo(W*.3,H*.72,W*.6,H*.77);c.quadraticCurveTo(W*.85,H*.81,W,H*.75);c.lineTo(W,H);c.lineTo(0,H);c.fill();
+  // 꽃
+  const fl=['#ff6b4a','#fff','#ffd23f','#ff9ecb'];for(let i=0;i<Math.round(W/22);i++){c.fillStyle=fl[i%4];c.beginPath();c.arc(rnd(0,W),rnd(H*.8,H*.99),rnd(2,4.5),0,7);c.fill()}
+}
+function resize(){DPR=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;paintBg();
+  clouds=Array.from({length:5},(_,i)=>({x:rnd(0,W),y:rnd(H*.06,H*.32),s:rnd(.6,1.3)*Math.min(W,H)*.09,v:rnd(6,16)}))}
+addEventListener('resize',()=>{if(document.body.classList.contains('tv'))resize()});
+
+function cloud(c,x,y,s){c.fillStyle='#ffffffe6';c.beginPath();c.arc(x,y,s*.55,0,7);c.arc(x+s*.55,y+s*.1,s*.45,0,7);c.arc(x-s*.55,y+s*.12,s*.4,0,7);c.arc(x+s*.1,y-s*.3,s*.45,0,7);c.fill()}
+
+function syncStage(){
+  const want=docs.slice(0,MAX),ids=new Set(want.map(d=>d.id));
+  for(const[id,s]of sprites)if(!ids.has(id))sprites.delete(id);
+  const newest=docs[0]?.id;
+  for(const d of want){if(sprites.has(d.id))continue;
+    const im=new Image();im.decoding='async';im.src=d.url;
+    const fresh=d.id===newest&&Date.now()-d.created<120000&&loadedOnce;
+    const sp={d,im,x:rnd(.1,.9),lane:(d.seed*997%1),dir:Math.random()<.5?-1:1,speed:rnd(.035,.07),ph:rnd(0,6),state:'walk',until:0,y:0,vy:0,spin:0,drop:fresh?1:0,born:performance.now()};
+    sprites.set(d.id,sp);if(fresh)announce(d.name)}
+  $('tvmsg').style.display=sprites.size?'none':'';loadedOnce=true;
+}
+let loadedOnce=false,banner=null;
+function announce(n){banner={n,t:performance.now()};for(let i=0;i<40;i++)fx.push({x:.5,y:.3,vx:rnd(-.4,.4),vy:rnd(-.5,.1),life:1,c:['#ffd23f','#ff6b4a','#fff','#7fd1ff'][i%4]})}
+
+let last=performance.now();
+function frame(now){requestAnimationFrame(frame);if(!document.body.classList.contains('tv')||!bg)return;
+  const dt=Math.min(.05,(now-last)/1000);last=now;const T=(now-t0)/1000;
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.drawImage(bg,0,0,W,H);
+  for(const k of clouds){if(!reduce)k.x+=k.v*dt;if(k.x-k.s>W)k.x=-k.s*1.5;cloud(ctx,k.x,k.y,k.s)}
+  const list=[...sprites.values()].sort((a,b)=>a.lane-b.lane);
+  for(const s of list){
+    if(!s.im.complete||!s.im.naturalWidth)continue;
+    const depth=.75+s.lane*.5, size=Math.min(W,H)*.2*depth;
+    const gy=H*(.79+s.lane*.15);
+    // 행동 고르기
+    if(now>s.until&&!s.drop){const r=Math.random();s.state=r<.55?'walk':r<.75?'hop':r<.88?'rest':'spin';s.until=now+rnd(1500,4500);if(Math.random()<.3)s.dir*=-1;if(s.state==='hop'||s.state==='spin')s.vy=-rnd(.9,1.4)*size*2.2}
+    if(!reduce){
+      if(s.drop){s.y=-(1-ease(Math.min(1,(now-s.born)/1400)))*gy;if(now-s.born>1400){s.drop=0;s.vy=-size*2;s.state='hop'}}
+      else{if(s.state!=='rest')s.x+=s.dir*s.speed*dt*(s.state==='walk'?1:1.6);
+        if(s.x<.06){s.x=.06;s.dir=1}if(s.x>.94){s.x=.94;s.dir=-1}
+        if(s.vy||s.y<0){s.vy+=size*9*dt;s.y+=s.vy*dt;if(s.y>=0){s.y=0;s.vy=s.state==='hop'&&Math.random()<.6?-size*2:0}}
+        s.spin=s.state==='spin'&&s.y<0?s.spin+dt*9:0}
+    }
+    const ar=s.im.naturalWidth/s.im.naturalHeight,w=ar>1?size:size*ar,h=ar>1?size/ar:size;
+    const walk=s.state==='walk'&&s.y===0&&!reduce, bob=walk?Math.abs(Math.sin(T*9+s.ph))*size*.08:0;
+    const tilt=walk?Math.sin(T*9+s.ph)*.09:s.state==='rest'?Math.sin(T*2+s.ph)*.04:0;
+    const sq=s.y===0&&s.vy===0?1:1+Math.min(.15,Math.abs(s.vy)/(size*30));
+    const px=s.x*W, py=gy+s.y-bob;
+    // 그림자
+    const sh=Math.max(.3,1+s.y/(size*3));ctx.fillStyle=`rgba(30,70,30,${.25*sh})`;ctx.beginPath();ctx.ellipse(px,gy,w*.38*sh,size*.06*sh,0,0,7);ctx.fill();
+    ctx.save();ctx.translate(px,py);ctx.rotate(tilt+s.spin);ctx.scale(s.dir*(1/Math.sqrt(sq)),sq);
+    ctx.shadowColor='#0003';ctx.shadowBlur=6;ctx.drawImage(s.im,-w/2,-h,w,h);ctx.restore();
+    // 이름표
+    {ctx.font=`${Math.max(13,size*.11)}px Jua,sans-serif`;ctx.textAlign='center';ctx.fillStyle='#ffffffd0';const tw=ctx.measureText(s.d.name).width+14;ctx.beginPath();ctx.roundRect?ctx.roundRect(px-tw/2,gy+6,tw,size*.15,8):ctx.rect(px-tw/2,gy+6,tw,size*.15);ctx.fill();ctx.fillStyle='#173042';ctx.fillText(s.d.name,px,gy+6+size*.115)}
+  }
+  // 반짝이와 새 친구 알림
+  for(const p of fx){p.vy+=.6*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt*.5;ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.c;ctx.beginPath();ctx.arc(p.x*W,p.y*H,6,0,7);ctx.fill()}ctx.globalAlpha=1;fx=fx.filter(p=>p.life>0);
+  if(banner){const a=(now-banner.t)/1000;if(a>5)banner=null;else{const al=Math.min(1,a*3,(5-a)*2);ctx.globalAlpha=al;ctx.font=`${Math.min(W*.06,64)}px Jua,sans-serif`;ctx.textAlign='center';ctx.lineWidth=8;ctx.strokeStyle='#173042';const txt='새 친구 등장! '+banner.n;ctx.strokeText(txt,W/2,H*.14);ctx.fillStyle='#ffd23f';ctx.fillText(txt,W/2,H*.14);ctx.globalAlpha=1}}
+}
+function ease(t){return 1-Math.pow(1-t,3)}
+requestAnimationFrame(frame);
+
+/* ---------- 저장소 연결 ---------- */
+mode();
+(async()=>{
+  try{db=await claude.use('db');assets=await claude.use('assets')}catch(e){}
+  if(!db){setStatus('저장소에 연결되지 않아 이 기기에서만 동작해요.',1);return}
+  const tm=setTimeout(()=>setStatus('그림 목록을 아직 불러오지 못했어요…',1),10000);
+  db.collection('drawings').orderBy('created','desc').limit(40).onSnapshot(snap=>{
+    if(!snap.metadata.fromCache){clearTimeout(tm);if($('status').textContent.startsWith('그림 목록'))setStatus('')}
+    docs=snap.docs.map(d=>{const v=d.data()||{};const asset=typeof v.asset==='string'?v.asset:'';return{id:d.id,asset,url:'/_blob/'+encodeURIComponent(asset),name:String(v.name||'친구').slice(0,20),created:+v.created||0,seed:+v.seed||Math.random()}}).filter(d=>d.asset);
+    sync();
+  },e=>{clearTimeout(tm);setStatus('그림 목록을 불러오지 못했어요. 페이지를 새로 열어 주세요.',1)});
+})();
+}
+</script>
+</body>
+</html>
