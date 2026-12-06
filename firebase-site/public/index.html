@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>우리 집 그림 산</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 아이 그림이 주인공인 따뜻한 놀이터, 어른 손이 거의 안 가는 단순함
+   IDEA: 그림책 속 산 풍경 무대, 종이에서 오려낸 그림 친구들이 뛰어노는 곳
+   PICTURE: 전체 화면 캔버스 위 겹겹의 산, 구름, 해, 그림 친구들
+   COLOUR/TYPE: 하늘 #8fd3ff, 산 초록 #3f9b5a, 해 노랑 #ffcc3d; Jua 제목 + Gowun Dodum 본문
+   LAYOUT: #tv.코드 = 꽉 찬 무대, 기본 = 폰 한 칸 업로드 화면 */
+:root{color-scheme:light dark;--bg:light-dark(#eaf7ff,#0f2233);--ink:light-dark(#173042,#eaf6ff);--card:light-dark(#fff,#18324a);--line:light-dark(#cfe6f5,#2a4b66);--go:#2f8f4e;--sun:#ffcc3d;--accent:#ff6b4a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Gowun Dodum",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.btn,.big{font-family:Jua,"Gowun Dodum",sans-serif;font-weight:400}
+#stage{position:fixed;inset:0;display:none;background:#8fd3ff;cursor:none}
+#stage canvas{width:100%;height:100%;display:block}
+body.tv #stage{display:block}body.tv #phone{display:none}
+#hud{position:absolute;right:24px;top:18px;transition:opacity .4s;display:flex;gap:10px;align-items:center;cursor:default;opacity:.85}
+#hud button{font:20px Jua,sans-serif;border:0;border-radius:999px;padding:10px 18px;background:#ffffffcc;color:#173042;cursor:pointer}
+#hud button:focus-visible{outline:4px solid var(--sun)}
+#tvmsg{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;color:#fff;font:clamp(26px,4vw,56px)/1.2 Jua,sans-serif;text-shadow:0 3px 0 #0003;pointer-events:none}
+#tvmsg small{display:block;font-size:.45em;margin-top:10px}
+#phone{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:clamp(32px,9vw,44px);line-height:1.05;margin:8px 0 4px;text-wrap:balance}
+.lead{margin:0 0 18px;opacity:.8}
+.hero{position:relative;border-radius:24px;overflow:hidden;aspect-ratio:4/3;background:linear-gradient(#4a83b8,#9cc4df 55%,#e9eef0);border:3px dashed #ffffffaa;display:grid;place-items:center;cursor:pointer}
+.hero svg{position:absolute;inset:auto 0 0 0;width:100%;height:55%}
+.hero .big{position:relative;z-index:1;font-size:clamp(26px,7vw,34px);color:#173042;background:#fffd;padding:12px 22px;border-radius:999px;box-shadow:0 6px 0 #0002}
+.hero img{position:relative;z-index:1;max-width:80%;max-height:80%;filter:drop-shadow(0 8px 6px #0004)}
+.hero.checker{background:repeating-conic-gradient(#fff 0 25%,#e8f3fa 0 50%) 0 0/24px 24px}
+input[type=file]{display:none}
+label.f{display:block;font-size:15px;margin:16px 0 6px;font-weight:700}
+input[type=text]{width:100%;font:16px "Gowun Dodum",sans-serif;padding:12px 14px;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.btn{font-size:20px;border:0;border-radius:16px;padding:12px 20px;min-height:48px;cursor:pointer;background:var(--card);color:var(--ink);border:2px solid var(--line)}
+.btn.go{background:var(--go);color:#fff;border-color:var(--go);flex:1}
+.btn:disabled{opacity:.5;cursor:default}
+.tog{display:flex;align-items:center;gap:8px;font-size:15px;min-height:44px}
+.tog input{width:22px;height:22px;accent-color:var(--go)}
+.slider{display:flex;align-items:center;gap:10px;font-size:14px;width:100%}
+.slider input{flex:1;accent-color:var(--go)}
+#status{min-height:1.6em;margin-top:12px;font-weight:700}
+#status.err{color:var(--accent)}
+h2{font-size:26px;margin:34px 0 10px}
+#gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:10px;text-align:center}
+.card img{width:100%;aspect-ratio:1;object-fit:contain}
+.card b{display:block;font-weight:400;font-family:Jua,sans-serif;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card button{margin-top:6px;font:14px "Gowun Dodum",sans-serif;border:0;background:none;color:var(--accent);cursor:pointer;min-height:36px;padding:0 10px}
+.empty{opacity:.7;grid-column:1/-1;padding:18px;text-align:center;border:2px dashed var(--line);border-radius:18px}
+.tvlink{display:inline-flex;align-items:center;font:18px Jua,sans-serif;text-decoration:none;color:#fff;background:#173042;padding:10px 16px;border-radius:999px;min-height:44px}
+.addr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;background:var(--card);border:2px solid var(--line);border-radius:16px;padding:12px 14px;margin-top:10px}.addr span{grid-column:1/-1;font-size:14px;opacity:.75}.addr b{font:18px/1.3 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}.addr .btn{font-size:16px;padding:8px 14px;min-height:44px}
+.note{font-size:14px;opacity:.75;margin-top:28px}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas>
+  <div id="tvmsg">그림 친구를 기다리는 중<small>폰에서 그림을 찍어 올려 주세요</small></div>
+  <div id="hud"><button id="fs" type="button">전체 화면</button><button id="back" type="button">폰 화면으로</button></div>
+</div>
+
+<main id="phone">
+  <div class="top"><h1>우리 집 그림 산</h1><a class="tvlink" href="#" id="gotv">TV 화면</a></div>
+  <p class="lead">그림을 찍어 올리면 TV 속 산으로 뛰어가요.</p>
+
+  <div class="hero" id="pick" role="button" tabindex="0" aria-label="그림 사진 찍기">
+    <svg viewBox="0 0 400 160" preserveAspectRatio="none" aria-hidden="true"><path d="M0 160V70l30-18 22 10 28-34 18 14 26-30 30 26 22-8 34 30 24-12 30 20 26-24 30 22 30 6 50 30v48z" fill="#8aa3b8"/><path d="M0 160V96l40-14 30 8 40-22 36 18 30-6 44 20 40-16 50 14 40-6 50 12v56z" fill="#5d7c72"/><path d="M0 160v-38c80-14 150 6 230-6s120-8 170 2v42z" fill="#6a8a4a"/></svg>
+    <span class="big" id="pickTxt">그림 찍기</span>
+  </div>
+  <input type="file" id="file" accept="image/*" capture="environment">
+
+  <div class="row">
+    <label class="tog"><input type="checkbox" id="cut" checked> 종이 배경 지우기</label>
+    <div class="slider" id="sens"><span>지우는 정도</span><input type="range" id="thr" min="20" max="110" value="60" aria-label="지우는 정도"></div>
+  </div>
+
+  <label class="f" for="nm">이름 (그린 사람이나 캐릭터)</label>
+  <input type="text" id="nm" maxlength="20" placeholder="예: 서연이의 공룡">
+
+  <div class="row"><button class="btn" id="redo" type="button">다시 찍기</button><button class="btn go" id="send" type="button" disabled>TV로 보내기</button></div>
+  <div id="status" role="status"></div>
+
+  <h2>산에 사는 친구들</h2>
+  <div id="gal"><div class="empty">아직 친구가 없어요. 첫 그림을 올려 보세요.</div></div>
+
+  <h2>TV와 다른 폰 연결</h2>
+  <div class="addr"><span>TV 브라우저에 입력할 주소</span><b id="tvAddr"></b><button class="btn" type="button" data-copy="tvAddr">복사</button></div>
+  <div class="addr"><span>다른 가족 폰에서 열 주소</span><b id="phAddr"></b><button class="btn" type="button" data-copy="phAddr">복사</button></div>
+  <p class="note">주소 끝의 <b id="codeTxt"></b>가 우리 집 비밀 코드예요. 이 코드를 아는 사람만 그림을 보고 올릴 수 있으니 가족끼리만 나눠 주세요. 흰 종이에 진하게 그린 그림일수록 깔끔하게 오려져요.</p>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const MAX=16;               // 무대에 동시에 나오는 친구 수
+let fs=null, F=null, docs=[], raw=null, cutBlob=null, busy=false;
+
+/* ---------- 모드 전환 ---------- */
+const ABC='abcdefghjkmnpqrstuvwxyz23456789';
+function parseHash(){const m=/^#(tv\.)?([a-z2-9]{8,24})$/.exec(location.hash);return m?{tv:!!m[1],code:m[2]}:{tv:location.hash.startsWith('#tv'),code:''}}
+let CODE=parseHash().code;
+if(!CODE){try{CODE=localStorage.getItem('familyCode')||''}catch(e){}}
+if(!CODE){const r=crypto.getRandomValues(new Uint8Array(10));CODE=[...r].map(v=>ABC[v%ABC.length]).join('')}
+try{localStorage.setItem('familyCode',CODE)}catch(e){}
+const base=location.origin+location.pathname.replace(/index\.html$/,'');
+const short=u=>u.replace(/^https?:\/\//,'');
+$('tvAddr').textContent=short(base)+'#tv.'+CODE;$('phAddr').textContent=short(base)+'#'+CODE;$('codeTxt').textContent=CODE;
+$('gotv').href='#tv.'+CODE;
+for(const b of document.querySelectorAll('[data-copy]'))b.onclick=async()=>{try{await navigator.clipboard.writeText('https://'+$(b.dataset.copy).textContent);b.textContent='복사됨'}catch(e){b.textContent='길게 눌러 복사'}setTimeout(()=>b.textContent='복사',2000)};
+function mode(){const p=parseHash();if(!p.code)history.replaceState(null,'',(p.tv?'#tv.':'#')+CODE);const tv=parseHash().tv;document.body.classList.toggle('tv',tv);if(tv)resize();}
+addEventListener('hashchange',mode);
+$('back').onclick=()=>{location.hash=CODE;};
+$('fs').onclick=()=>{const el=document.documentElement;try{(el.requestFullscreen?el.requestFullscreen():el.webkitRequestFullscreen())?.catch?.(()=>{})}catch(e){}};
+let hudT;$('stage').addEventListener('pointermove',()=>{$('hud').style.opacity=.85;$('stage').style.cursor='default';clearTimeout(hudT);hudT=setTimeout(()=>{$('hud').style.opacity=0;$('stage').style.cursor='none'},3000)});
+
+/* ---------- 폰: 사진 → 종이 지우기 ---------- */
+const pick=$('pick'), file=$('file');
+pick.onclick=()=>file.click();
+pick.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();file.click()}};
+$('redo').onclick=()=>file.click();
+file.onchange=async()=>{const f=file.files[0];if(!f)return;setStatus('그림을 오리는 중…');
+  try{raw=await loadImg(f);await process();setStatus('')}catch(e){setStatus('사진을 읽지 못했어요. 다시 찍어 주세요.',1)}file.value=''};
+$('cut').onchange=()=>{$('sens').style.display=$('cut').checked?'':'none';raw&&process()};
+let thrT;$('thr').oninput=()=>{clearTimeout(thrT);thrT=setTimeout(()=>raw&&process(),120)};
+
+function loadImg(f){return new Promise((ok,no)=>{const u=URL.createObjectURL(f),i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=u})}
+
+async function process(){
+  const S=640, s=Math.min(1,S/Math.max(raw.naturalWidth,raw.naturalHeight));
+  const w=Math.round(raw.naturalWidth*s),h=Math.round(raw.naturalHeight*s);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});
+  x.drawImage(raw,0,0,w,h);
+  let out=c;
+  if($('cut').checked){
+    const d=x.getImageData(0,0,w,h),p=d.data,thr=+$('thr').value;
+    // 종이 색: 가장자리 픽셀들의 밝은 쪽 평균 (조명 그라데이션에 강하게 블록별 추정)
+    const B=8,bw=Math.ceil(w/B),bh=Math.ceil(h/B),paper=[];
+    for(let by=0;by<B;by++)for(let bx=0;bx<B;bx++){let r=0,g=0,b=0,n=0,best=[];
+      for(let y=by*bh;y<Math.min(h,(by+1)*bh);y+=3)for(let xx=bx*bw;xx<Math.min(w,(bx+1)*bw);xx+=3){const i=(y*w+xx)*4;best.push(p[i]+p[i+1]+p[i+2]<<0|0);}
+      best.sort((a,b)=>b-a);const cut=best[Math.floor(best.length*.2)]||0;
+      for(let y=by*bh;y<Math.min(h,(by+1)*bh);y+=3)for(let xx=bx*bw;xx<Math.min(w,(bx+1)*bw);xx+=3){const i=(y*w+xx)*4;if(p[i]+p[i+1]+p[i+2]>=cut){r+=p[i];g+=p[i+1];b+=p[i+2];n++}}
+      paper.push(n?[r/n,g/n,b/n]:null)}
+    // 가장자리 블록으로 전체 종이 색을 잡고, 그와 많이 다른 블록(그림이 꽉 찬 곳)은 전체 색으로 대체
+    const edge=paper.filter((v,k)=>v&&(k%B===0||k%B===B-1||k<B||k>=B*B-B)).sort((a,b)=>(b[0]+b[1]+b[2])-(a[0]+a[1]+a[2]));
+    const gp=edge[Math.floor(edge.length/3)]||[245,245,245];
+    for(let k=0;k<paper.length;k++){const v=paper[k];if(!v||Math.hypot(v[0]-gp[0],v[1]-gp[1],v[2]-gp[2])>45)paper[k]=gp}
+    let minX=w,minY=h,maxX=0,maxY=0;
+    for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){const i=(y*w+xx)*4,pc=paper[Math.min(B-1,(y/bh)|0)*B+Math.min(B-1,(xx/bw)|0)];
+      const dd=Math.hypot(p[i]-pc[0],p[i+1]-pc[1],p[i+2]-pc[2]);
+      const a=dd<thr*.6?0:dd>thr?255:Math.round((dd-thr*.6)/(thr*.4)*255);
+      p[i+3]=a; if(a>120){if(xx<minX)minX=xx;if(xx>maxX)maxX=xx;if(y<minY)minY=y;if(y>maxY)maxY=y}}
+    x.putImageData(d,0,0);
+    if(maxX>minX&&maxY>minY){const pad=6;minX=Math.max(0,minX-pad);minY=Math.max(0,minY-pad);maxX=Math.min(w-1,maxX+pad);maxY=Math.min(h-1,maxY+pad);
+      out=document.createElement('canvas');out.width=maxX-minX+1;out.height=maxY-minY+1;out.getContext('2d').drawImage(c,minX,minY,out.width,out.height,0,0,out.width,out.height)}
+  }
+  cutBlob=await new Promise(r=>out.toBlob(r,'image/png'));
+  pick.classList.toggle('checker',$('cut').checked);
+  pick.querySelector('img')?.remove();$('pickTxt').style.display='none';
+  const im=new Image();im.alt='오린 그림 미리보기';im.src=URL.createObjectURL(cutBlob);pick.appendChild(im);
+  $('send').disabled=false;
+}
+
+// Firestore 문서 한 개(1MB) 안에 들어가게 줄여서 data URL로
+async function toDataURL(){
+  const bmp=await createImageBitmap(cutBlob);let side=Math.min(560,Math.max(bmp.width,bmp.height));
+  for(let i=0;i<6;i++){const k=side/Math.max(bmp.width,bmp.height),c=document.createElement('canvas');c.width=Math.max(1,Math.round(bmp.width*k));c.height=Math.max(1,Math.round(bmp.height*k));c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+    let u=c.toDataURL('image/webp',.85);if(!u.startsWith('data:image/webp'))u=c.toDataURL('image/png');
+    if(u.length<700000)return u;side*=.8}
+  throw new Error('big')}
+function setStatus(t,err){const s=$('status');s.textContent=t;s.className=err?'err':''}
+
+$('send').onclick=async()=>{
+  if(!cutBlob||busy)return;busy=true;$('send').disabled=true;
+  const name=$('nm').value.trim().slice(0,20)||'이름 없는 친구';
+  try{
+    if(fs){setStatus('TV로 보내는 중…');
+      const img=await toDataURL();
+      await F.addDoc(F.collection(fs,'families',CODE,'drawings'),{img,name,created:Date.now(),seed:Math.random()});
+      setStatus('보냈어요! TV를 보세요.');
+    }else{ // 저장소가 없으면 이 기기 무대에만 추가
+      localAdd({id:'l'+Date.now(),url:URL.createObjectURL(cutBlob),name,created:Date.now(),seed:Math.random()});
+      setStatus('이 기기에서만 보여요. 인터넷 연결을 확인해 주세요.',1);
+    }
+    resetPick();
+  }catch(e){setStatus(e&&e.code==='resource-exhausted'?'오늘 쓸 수 있는 양을 다 썼어요. 내일 다시 해 주세요.':e&&e.message==='big'?'그림이 너무 커요. 조금 멀리서 찍어 주세요.':'보내지 못했어요. 잠시 후 다시 눌러 주세요.',1);$('send').disabled=false}
+  busy=false;
+};
+function resetPick(){cutBlob=null;raw=null;pick.querySelector('img')?.remove();$('pickTxt').style.display='';pick.classList.remove('checker');$('nm').value='';$('send').disabled=true}
+
+/* ---------- 갤러리 ---------- */
+function renderGal(){
+  const g=$('gal');g.textContent='';
+  if(!docs.length){const e=document.createElement('div');e.className='empty';e.textContent='아직 친구가 없어요. 첫 그림을 올려 보세요.';g.appendChild(e);return}
+  for(const d of docs){const c=document.createElement('div');c.className='card';
+    const im=new Image();im.alt=d.name;im.src=d.url;im.loading='lazy';
+    const b=document.createElement('b');b.textContent=d.name;
+    const x=document.createElement('button');x.type='button';x.textContent='산에서 내보내기';
+    x.onclick=async()=>{if(x.dataset.sure!=='1'){x.dataset.sure='1';x.textContent='정말 지울까요?';setTimeout(()=>{x.dataset.sure='';x.textContent='산에서 내보내기'},3000);return}
+      if(d.id[0]==='l'){docs=docs.filter(o=>o!==d);sync();return}
+      try{await F.deleteDoc(F.doc(fs,'families',CODE,'drawings',d.id))}catch(e){setStatus('지우지 못했어요.',1)}};
+    c.append(im,b,x);g.appendChild(c)}
+}
+function localAdd(d){docs.unshift(d);sync()}
+function sync(){renderGal();syncStage()}
+
+/* ---------- 무대 (TV) ---------- */
+const cv=$('cv'),ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1,bg=null,fg=null,clouds=[],sprites=new Map(),fx=[],t0=performance.now();
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function rnd(a,b){return a+Math.random()*(b-a)}
+// 시드 고정 난수 + 중간점 변위로 실제 산 능선 만들기
+function rng(seed){return()=>{seed=(seed*16807)%2147483647;return(seed-1)/2147483646}}
+function ridgeLine(n,rough,seed){const r=rng(seed),h=new Array(n+1).fill(0);h[0]=r();h[n]=r();
+  for(let step=n,amp=1;step>1;step>>=1,amp*=rough)for(let i=0;i<n;i+=step){const m=i+step/2;h[m]=(h[i]+h[i+step])/2+(r()-.5)*amp}
+  const mn=Math.min(...h),mx=Math.max(...h);return h.map(v=>(v-mn)/(mx-mn||1))}
+function range(c,base,amp,seed,rough,col,top,haze){
+  const n=256,h=ridgeLine(n,rough,seed),pts=h.map((v,i)=>[i/n*W,base-amp*v]);
+  c.beginPath();c.moveTo(0,H);pts.forEach(([x,y])=>c.lineTo(x,y));c.lineTo(W,H);c.closePath();
+  let g=c.createLinearGradient(0,base-amp,0,base+H*.08);g.addColorStop(0,top);g.addColorStop(1,col);c.fillStyle=g;c.fill();
+  // 골짜기 안개
+  c.save();c.clip();g=c.createLinearGradient(0,base-amp*.35,0,base+H*.06);g.addColorStop(0,haze+'00');g.addColorStop(1,haze+'cc');c.fillStyle=g;c.fillRect(0,base-amp,W,H);c.restore();
+  return pts}
+function snow(c,pts,line){c.save();c.beginPath();c.moveTo(0,H);pts.forEach(([x,y])=>c.lineTo(x,y));c.lineTo(W,H);c.closePath();c.clip();
+  // 봉우리 꼭대기에서 아래로 갈수록 옅어지는 눈, 골을 따라 흘러내리는 줄무늬
+  const top=Math.min(...pts.map(p=>p[1]));let g=c.createLinearGradient(0,top,0,line);g.addColorStop(0,'#f2f6f9ee');g.addColorStop(.6,'#e4ecf2aa');g.addColorStop(1,'#e4ecf200');c.fillStyle=g;c.fillRect(0,top,W,line-top);
+  const r=rng(5);c.strokeStyle='#5f7892';c.globalAlpha=.25;c.lineWidth=1.5;
+  pts.forEach(([x,y],i)=>{if(i%3||y>line)return;c.beginPath();c.moveTo(x,y);c.lineTo(x+(r()-.5)*14,y+(line-y)*(.4+r()*.6));c.stroke()});
+  c.restore()}
+function pine(c,x,y,h,col){const w=h*.32;c.fillStyle=col;c.beginPath();c.moveTo(x,y-h);
+  for(let i=1;i<=5;i++){const t=i/5;c.lineTo(x+w*t*.55+w*.12,y-h+h*t*.92);c.lineTo(x+w*t*.25,y-h+h*t*.92-h*.05)}
+  c.lineTo(x+w*.06,y);c.lineTo(x-w*.06,y);
+  for(let i=5;i>=1;i--){const t=i/5;c.lineTo(x-w*t*.25,y-h+h*t*.92-h*.05);c.lineTo(x-w*t*.55-w*.12,y-h+h*t*.92)}c.closePath();c.fill()}
+/* ---------- 시간대 ---------- */
+// [시각, 하늘 위, 하늘 중간, 지평선, 땅 색조, 빛 색, 별 밝기]
+const KEYS=[[0,'#070d22','#121c3c','#25305a','#2c3866','#9fb4ff',1],
+ [4.5,'#0d1532','#1e2850','#3a3f6a','#3a4472','#9fb4ff',.8],
+ [5.8,'#26346a','#7a6f9c','#f0a07a','#8a7f9c','#ffb489',.2],
+ [7,'#5a90c4','#b4cfe3','#f6e4c8','#e6ddd2','#fff0d0',0],
+ [9,'#4a83b8','#9cc4df','#e9eef0','#ffffff','#fff8e6',0],
+ [15.5,'#4a83b8','#9fc5de','#eeeee8','#fffaf2','#fff4dc',0],
+ [17.6,'#41639e','#c99a90','#ffcf8a','#e8b49a','#ffc070',0],
+ [18.6,'#2c3a78','#b86a72','#ff9a5c','#a8728a','#ff8f50',.1],
+ [19.6,'#141d46','#3c3c6c','#8a5a70','#5a5a88','#c48aa0',.5],
+ [21,'#070d22','#121c3c','#25305a','#2c3866','#9fb4ff',1],
+ [24,'#070d22','#121c3c','#25305a','#2c3866','#9fb4ff',1]];
+const hx=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16));
+const mix=(a,b,t)=>'#'+hx(a).map((v,i)=>Math.round(v+(hx(b)[i]-v)*t).toString(16).padStart(2,'0')).join('');
+function sceneAt(h){let i=0;while(KEYS[i+1][0]<=h)i++;const A=KEYS[i],B=KEYS[i+1],t=(h-A[0])/(B[0]-A[0]);
+  return{top:mix(A[1],B[1],t),mid:mix(A[2],B[2],t),hor:mix(A[3],B[3],t),grade:mix(A[4],B[4],t),light:mix(A[5],B[5],t),stars:A[6]+(B[6]-A[6])*t,h}}
+function hourNow(){const d=new Date();return d.getHours()+d.getMinutes()/60}
+let scene=sceneAt(hourNow()),stars=[];
+function paintBg(){
+  scene=sceneAt(hourNow());const S=scene,h=S.h;
+  bg=document.createElement('canvas');bg.width=W*DPR;bg.height=H*DPR;const c=bg.getContext('2d');c.scale(DPR,DPR);
+  let g=c.createLinearGradient(0,0,0,H*.65);g.addColorStop(0,S.top);g.addColorStop(.55,S.mid);g.addColorStop(1,S.hor);c.fillStyle=g;c.fillRect(0,0,W,H);
+  // 해(6~19시)는 왼쪽에서 오른쪽으로, 달은 밤에
+  const day=h>=5.8&&h<=19.2, f=day?(h-5.8)/13.4:((h<12?h+24:h)-19.2)/10.6;
+  const sx=W*(.1+.8*f),sy=H*(.42-.3*Math.sin(Math.PI*f));
+  const glow=day?Math.max(W,H)*.45:Math.max(W,H)*.2;
+  g=c.createRadialGradient(sx,sy,0,sx,sy,glow);g.addColorStop(0,S.light);g.addColorStop(.08,S.light+'cc');g.addColorStop(.4,S.light+(day?'33':'18'));g.addColorStop(1,S.light+'00');c.fillStyle=g;c.fillRect(0,0,W,H);
+  if(!day){const r=Math.min(W,H)*.035,m=document.createElement('canvas');m.width=m.height=Math.ceil(r*2*DPR)+2;const x=m.getContext('2d');x.scale(DPR,DPR);x.fillStyle='#f3f1e6';x.beginPath();x.arc(r,r,r,0,7);x.fill();x.globalCompositeOperation='destination-out';x.beginPath();x.arc(r+r*.45,r-r*.2,r*.9,0,7);x.fill();c.drawImage(m,sx-r,sy-r,m.width/DPR,m.height/DPR)}
+  // 땅은 따로 그린 뒤 시간대 색조를 곱해서 입힘
+  const L=document.createElement('canvas');L.width=W*DPR;L.height=H*DPR;const sky=c;{const c=L.getContext('2d');c.scale(DPR,DPR);let g;
+  // 산맥: 멀수록 푸르고 흐리게
+  const far=range(c,H*.5,H*.28,11,.6,'#9fb5c8','#7891ab','#dfe7ec');snow(c,far,H*.34);
+  range(c,H*.56,H*.2,23,.55,'#7d9aa3','#6a8795','#d6e0e2');
+  range(c,H*.63,H*.17,37,.52,'#58786d','#4d6b66','#cdd8d3');
+  const near=range(c,H*.71,H*.14,53,.5,'#38574a','#2f4c42','#c4d0c6');
+  // 능선 위 침엽수 실루엣
+  const r=rng(91);
+  for(let i=0;i<W/6;i++){const k=Math.floor(r()*near.length),[x,y]=near[k];pine(c,x+(r()-.5)*8,y+H*.02+r()*H*.06,H*(.03+r()*.035),r()<.5?'#26403a':'#2c4a40')}
+  // 앞쪽 초원
+  g=c.createLinearGradient(0,H*.74,0,H);g.addColorStop(0,'#7f9a5a');g.addColorStop(.45,'#6a8a4a');g.addColorStop(1,'#4d6e3a');c.fillStyle=g;
+  c.beginPath();c.moveTo(0,H*.79);c.bezierCurveTo(W*.25,H*.74,W*.55,H*.8,W,H*.76);c.lineTo(W,H);c.lineTo(0,H);c.fill();
+  // 풀결
+  c.lineWidth=1;for(let i=0;i<W*1.2;i++){const x=r()*W,y=H*.8+r()*H*.2,l=3+r()*9*(y/H);c.strokeStyle=r()<.5?'#5a7a3e66':'#a3b97455';c.beginPath();c.moveTo(x,y);c.lineTo(x+(r()-.5)*3,y-l);c.stroke()}
+  // 아래쪽 살짝 어둡게
+  g=c.createLinearGradient(0,H*.85,0,H);g.addColorStop(0,'#0000');g.addColorStop(1,'#0002');c.fillStyle=g;c.fillRect(0,0,W,H);
+  const M=document.createElement('canvas');M.width=L.width;M.height=L.height;M.getContext('2d').drawImage(L,0,0);
+  c.globalCompositeOperation='multiply';c.fillStyle=S.grade;c.fillRect(0,0,W,H);
+  c.globalCompositeOperation='destination-in';c.setTransform(1,0,0,1,0,0);c.drawImage(M,0,0);
+  }
+  sky.setTransform(1,0,0,1,0,0);sky.drawImage(L,0,0);sky.setTransform(DPR,0,0,DPR,0,0);
+}
+function resize(){DPR=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;paintBg();
+  stars=Array.from({length:Math.round(W*H/6000)},()=>({x:rnd(0,W),y:rnd(0,H*.5),r:rnd(.5,1.6),p:rnd(0,6)}));
+  clouds=Array.from({length:4},()=>({x:rnd(0,W),y:rnd(H*.08,H*.3),s:rnd(.8,1.6)*W*.12,v:rnd(4,10)}))}
+addEventListener('resize',()=>{if(document.body.classList.contains('tv'))resize()});
+
+// 얇게 퍼진 구름
+function cloud(c,x,y,s){for(let i=0;i<5;i++){const cx=x+(i-2)*s*.32,cy=y+Math.sin(i*1.7)*s*.05,rr=s*(.32-Math.abs(i-2)*.05);
+  const g=c.createRadialGradient(cx,cy,0,cx,cy,rr);const cc=mix('#ffffff',scene.grade,.35);g.addColorStop(0,cc+'88');g.addColorStop(1,cc+'00');c.fillStyle=g;
+  c.save();c.translate(cx,cy);c.scale(1,.32);c.beginPath();c.arc(0,0,rr,0,7);c.restore();c.fill()}}
+
+function syncStage(){
+  const want=docs.slice(0,MAX),ids=new Set(want.map(d=>d.id));
+  for(const[id,s]of sprites)if(!ids.has(id))sprites.delete(id);
+  const newest=docs[0]?.id;
+  for(const d of want){if(sprites.has(d.id))continue;
+    const im=new Image();im.decoding='async';im.src=d.url;
+    const fresh=d.id===newest&&Date.now()-d.created<120000&&loadedOnce;
+    const sp={d,im,x:rnd(.1,.9),lane:(d.seed*997%1),dir:Math.random()<.5?-1:1,speed:rnd(.035,.07),ph:rnd(0,6),state:'walk',until:0,y:0,vy:0,spin:0,drop:fresh?1:0,born:performance.now()};
+    sprites.set(d.id,sp);if(fresh)announce(d.name)}
+  $('tvmsg').style.display=sprites.size?'none':'';loadedOnce=true;
+}
+let loadedOnce=false,banner=null;
+function announce(n){banner={n,t:performance.now()};for(let i=0;i<40;i++)fx.push({x:.5,y:.3,vx:rnd(-.4,.4),vy:rnd(-.5,.1),life:1,c:['#fff8e0','#ffe7a8','#ffffff','#dfefff'][i%4]})}
+
+let last=performance.now();
+function frame(now){requestAnimationFrame(frame);if(!document.body.classList.contains('tv')||!bg)return;
+  const dt=Math.min(.05,(now-last)/1000);last=now;const T=(now-t0)/1000;
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.drawImage(bg,0,0,W,H);
+  if(scene.stars>.02){for(const st of stars){ctx.globalAlpha=scene.stars*(.55+.45*Math.sin(T*1.5+st.p))*(1-st.y/(H*.55));ctx.fillStyle='#fff';ctx.fillRect(st.x,st.y,st.r,st.r)}ctx.globalAlpha=1}
+  for(const k of clouds){if(!reduce)k.x+=k.v*dt;if(k.x-k.s>W)k.x=-k.s;cloud(ctx,k.x,k.y,k.s)}
+  const list=[...sprites.values()].sort((a,b)=>a.lane-b.lane);
+  for(const s of list){
+    if(!s.im.complete||!s.im.naturalWidth)continue;
+    const depth=.75+s.lane*.5, size=Math.min(W,H)*.2*depth;
+    const gy=H*(.79+s.lane*.15);
+    // 행동 고르기
+    if(now>s.until&&!s.drop){const r=Math.random();s.state=r<.55?'walk':r<.75?'hop':r<.88?'rest':'spin';s.until=now+rnd(1500,4500);if(Math.random()<.3)s.dir*=-1;if(s.state==='hop'||s.state==='spin')s.vy=-rnd(.9,1.4)*size*2.2}
+    if(!reduce){
+      if(s.drop){s.y=-(1-ease(Math.min(1,(now-s.born)/1400)))*gy;if(now-s.born>1400){s.drop=0;s.vy=-size*2;s.state='hop'}}
+      else{if(s.state!=='rest')s.x+=s.dir*s.speed*dt*(s.state==='walk'?1:1.6);
+        if(s.x<.06){s.x=.06;s.dir=1}if(s.x>.94){s.x=.94;s.dir=-1}
+        if(s.vy||s.y<0){s.vy+=size*9*dt;s.y+=s.vy*dt;if(s.y>=0){s.y=0;s.vy=s.state==='hop'&&Math.random()<.6?-size*2:0}}
+        s.spin=s.state==='spin'&&s.y<0?s.spin+dt*9:0}
+    }
+    const ar=s.im.naturalWidth/s.im.naturalHeight,w=ar>1?size:size*ar,h=ar>1?size/ar:size;
+    const walk=s.state==='walk'&&s.y===0&&!reduce, bob=walk?Math.abs(Math.sin(T*9+s.ph))*size*.08:0;
+    const tilt=walk?Math.sin(T*9+s.ph)*.09:s.state==='rest'?Math.sin(T*2+s.ph)*.04:0;
+    const sq=s.y===0&&s.vy===0?1:1+Math.min(.15,Math.abs(s.vy)/(size*30));
+    const px=s.x*W, py=gy+s.y-bob;
+    // 그림자
+    const sh=Math.max(.3,1+s.y/(size*3));ctx.fillStyle=`rgba(30,70,30,${.25*sh})`;ctx.beginPath();ctx.ellipse(px,gy,w*.38*sh,size*.06*sh,0,0,7);ctx.fill();
+    ctx.save();ctx.translate(px,py);ctx.rotate(tilt+s.spin);ctx.scale(s.dir*(1/Math.sqrt(sq)),sq);
+    ctx.shadowColor='#0003';ctx.shadowBlur=6;ctx.drawImage(s.im,-w/2,-h,w,h);if(scene.stars>.3){ctx.globalCompositeOperation='source-atop';ctx.globalAlpha=(scene.stars-.3)*.35;ctx.fillStyle='#1a2350';ctx.fillRect(-w/2,-h,w,h);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over'}ctx.restore();
+    // 이름표
+    {ctx.font=`${Math.max(13,size*.11)}px Jua,sans-serif`;ctx.textAlign='center';ctx.fillStyle='#ffffffd0';const tw=ctx.measureText(s.d.name).width+14;ctx.beginPath();ctx.roundRect?ctx.roundRect(px-tw/2,gy+6,tw,size*.15,8):ctx.rect(px-tw/2,gy+6,tw,size*.15);ctx.fill();ctx.fillStyle='#173042';ctx.fillText(s.d.name,px,gy+6+size*.115)}
+  }
+  // 반짝이와 새 친구 알림
+  for(const p of fx){p.vy+=.6*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt*.5;ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.c;ctx.beginPath();ctx.arc(p.x*W,p.y*H,6,0,7);ctx.fill()}ctx.globalAlpha=1;fx=fx.filter(p=>p.life>0);
+  if(banner){const a=(now-banner.t)/1000;if(a>5)banner=null;else{const al=Math.min(1,a*3,(5-a)*2);ctx.globalAlpha=al;ctx.font=`${Math.min(W*.05,56)}px Jua,sans-serif`;ctx.textAlign='center';const txt='새 친구 등장  ·  '+banner.n;ctx.shadowColor='#0006';ctx.shadowBlur=18;ctx.shadowOffsetY=3;ctx.fillStyle='#fff';ctx.fillText(txt,W/2,H*.14);ctx.shadowColor='transparent';ctx.globalAlpha=1}}
+}
+function ease(t){return 1-Math.pow(1-t,3)}
+requestAnimationFrame(frame);
+setInterval(()=>{if(document.body.classList.contains('tv')&&W)paintBg()},120000); // 2분마다 하늘 색 갱신
+
+/* ---------- 저장소 연결 ---------- */
+mode();
+const FB_VER='12.6.0',FB=`https://www.gstatic.com/firebasejs/${FB_VER}/`;
+const firebaseConfig={
+  apiKey:"AIzaSyDgKQDFjUs_HZ7d82-SaetPYPnEwqMuHcA",
+  authDomain:"uri-geurim-san.firebaseapp.com",
+  projectId:"uri-geurim-san",
+  storageBucket:"uri-geurim-san.firebasestorage.app",
+  messagingSenderId:"500881942575",
+  appId:"1:500881942575:web:3e4d12b6b070351a877eda"
+};
+(async()=>{
+  try{const app=(await import(FB+'firebase-app.js')).initializeApp(firebaseConfig);F=await import(FB+'firebase-firestore.js');fs=F.getFirestore(app)}
+  catch(e){setStatus('저장소에 연결하지 못해 이 기기에서만 동작해요.',1);return}
+  const tm=setTimeout(()=>setStatus('그림 목록을 아직 불러오지 못했어요…',1),10000);
+  const q=F.query(F.collection(fs,'families',CODE,'drawings'),F.orderBy('created','desc'),F.limit(30));
+  F.onSnapshot(q,snap=>{
+    clearTimeout(tm);if($('status').textContent.startsWith('그림 목록'))setStatus('');
+    docs=snap.docs.map(d=>{const v=d.data()||{};const img=typeof v.img==='string'&&/^data:image\/(webp|png|jpeg);base64,/.test(v.img)?v.img:'';return{id:d.id,url:img,name:String(v.name||'친구').slice(0,20),created:+v.created||0,seed:+v.seed||Math.random()}}).filter(d=>d.url);
+    sync();
+  },e=>{clearTimeout(tm);setStatus('그림 목록을 불러오지 못했어요. 페이지를 새로 열어 주세요.',1)});
+})();
+}
+</script>
+</body>
+</html>
