@@ -37,6 +37,8 @@
   .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin:0 4px 0 10px; vertical-align:-1px; }
   details { margin-top:10px; color:var(--dim); }
   code { background:#11141a; padding:1px 5px; border-radius:4px; }
+  .bmk { display:inline-block; padding:10px 16px; border-radius:8px; background:#2563eb; color:#fff; font-weight:600; text-decoration:none; cursor:grab; }
+  details p { margin:6px 0; color:var(--text); }
   textarea { width:100%; height:70px; background:#11141a; color:var(--text); border:1px solid var(--line); border-radius:6px; font:11px ui-monospace, monospace; }
 </style>
 </head>
@@ -71,10 +73,14 @@
     <div class="panel" style="margin-top:14px">
       <h2>이벤트 로그</h2>
       <div id="log"></div>
-      <details>
-        <summary>다른 사이트에서 재생 중인 영상 보기</summary>
-        <p>보고 싶은 페이지에서 개발자 도구 콘솔(F12)을 열고 아래 코드를 붙여 넣으면,
-           그 페이지의 첫 번째 <code>&lt;video&gt;</code> 위에 버퍼·상태 표시가 붙습니다.</p>
+      <details open>
+        <summary>비밀번호가 걸린 영상 / 다른 사이트 영상 보기</summary>
+        <p><b>1.</b> 아래 버튼을 마우스로 끌어서 브라우저 <b>북마크바</b>에 놓습니다.
+           (북마크바가 안 보이면 Ctrl+Shift+B, 맥은 ⌘+Shift+B)</p>
+        <p><a id="bm" class="bmk" href="#">영상 상태 보기</a></p>
+        <p><b>2.</b> 평소처럼 영상 페이지에 들어가 비밀번호를 넣고 재생합니다.<br>
+           <b>3.</b> 북마크바의 <b>영상 상태 보기</b>를 누르면 오른쪽 위에 상태가 뜹니다. 한 번 더 누르면 닫힙니다.</p>
+        <p style="margin-top:12px">북마크가 안 되면: 영상 페이지에서 F12 → Console 탭에 아래 코드를 붙여 넣으세요.</p>
         <textarea id="snippet" readonly></textarea>
         <button id="copy">코드 복사</button>
       </details>
@@ -284,17 +290,64 @@ setInterval(snapshot, 250);
 (function loop() { drawBar(); drawChart(); requestAnimationFrame(loop); })();
 snapshot();
 
-/* ---------- 다른 페이지용 콘솔 코드 ---------- */
-const overlay = `(()=>{const v=document.querySelector('video');if(!v)return alert('video 없음');
-const b=document.createElement('pre');b.style.cssText='position:fixed;z-index:2147483647;top:8px;right:8px;margin:0;padding:8px 10px;background:rgba(0,0,0,.8);color:#0f0;font:12px monospace;border-radius:6px;pointer-events:none';
-document.body.appendChild(b);let st=0,n=0,tot=0;v.addEventListener('waiting',()=>{n++;st=performance.now()});
-v.addEventListener('playing',()=>{if(st){tot+=performance.now()-st;st=0}});
-setInterval(()=>{const t=v.currentTime,r=v.buffered;let a=0,s=[];for(let i=0;i<r.length;i++){s.push(r.start(i).toFixed(1)+'-'+r.end(i).toFixed(1));if(t>=r.start(i)-.05&&t<=r.end(i))a=r.end(i)-t}
-const q=v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():{};b.textContent=
-'앞쪽 버퍼 '+a.toFixed(2)+'s\\n시간 '+t.toFixed(1)+' / '+v.duration.toFixed(1)+'\\n최신 지점까지 '+((x=>x.length?(x.end(x.length-1)-t).toFixed(1):'-')(v.seekable.length?v.seekable:r))+'s (라이브면 = 지연)'+'\\nreadyState '+v.readyState+'  network '+v.networkState+
-'\\n'+v.videoWidth+'x'+v.videoHeight+'  '+(v.paused?'일시정지':'재생')+'\\n버퍼링 '+n+'회, '+((tot+(st?performance.now()-st:0))/1000).toFixed(1)+'s'+
-'\\n버린 프레임 '+(q.droppedVideoFrames??'-')+'/'+(q.totalVideoFrames??'-')+'\\nbuffered '+s.join(' ')},250)})();`;
+/* ---------- 다른 페이지 위에 띄우는 상태 표시 (북마크 / 콘솔용) ---------- */
+function overlayFn() {
+  const old = document.getElementById('__vbm');
+  if (old) { old.remove(); clearInterval(window.__vbmT); return; }
+  const box = document.createElement('pre');
+  box.id = '__vbm';
+  box.title = '클릭하면 닫힙니다';
+  box.style.cssText = 'position:fixed;z-index:2147483647;top:8px;right:8px;margin:0;padding:8px 10px;' +
+    'background:rgba(0,0,0,.82);color:#fff;font:12px/1.5 monospace;border-radius:6px;cursor:pointer;' +
+    'border-left:6px solid #888;white-space:pre;text-align:left';
+  box.onclick = () => { box.remove(); clearInterval(window.__vbmT); };
+  document.documentElement.appendChild(box);
+  let v = null, st = 0, n = 0, tot = 0;
+  const onWait = () => { if (v.readyState > 0) { n++; st = performance.now(); } };
+  const onPlay = () => { if (st) { tot += performance.now() - st; st = 0; } };
+  const pick = () => [...document.querySelectorAll('video')]
+    .sort((x, y) => y.clientWidth * y.clientHeight - x.clientWidth * x.clientHeight)[0];
+  window.__vbmT = setInterval(() => {
+    const nv = pick();
+    if (nv !== v) {
+      if (v) { v.removeEventListener('waiting', onWait); v.removeEventListener('playing', onPlay); }
+      v = nv; n = 0; tot = 0; st = 0;
+      if (v) { v.addEventListener('waiting', onWait); v.addEventListener('playing', onPlay); }
+    }
+    if (!v) {
+      box.style.borderLeftColor = '#888';
+      box.textContent = '영상을 찾는 중…\n비밀번호를 넣고 재생을 시작해 보세요.\n(계속 이 문구면: 영상이 다른 사이트의 틀(iframe) 안에 있는 경우)';
+      return;
+    }
+    const t = v.currentTime, r = v.buffered, ranges = [];
+    let ahead = 0;
+    for (let i = 0; i < r.length; i++) {
+      ranges.push(r.start(i).toFixed(1) + '-' + r.end(i).toFixed(1));
+      if (t >= r.start(i) - 0.05 && t <= r.end(i)) ahead = r.end(i) - t;
+    }
+    const edge = v.seekable.length ? v.seekable : r;
+    const gap = edge.length ? edge.end(edge.length - 1) - t : -1;
+    const toEdge = gap >= 0 ? gap.toFixed(1) + '초' : '-';
+    const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
+    const stall = (tot + (st ? performance.now() - st : 0)) / 1000;
+    const state = v.error ? '오류 (code ' + v.error.code + ')' : st ? '버퍼링 중' : v.paused ? '일시정지' : '재생 중';
+    box.style.borderLeftColor = v.error ? '#ef4444' : st || ahead < 1 ? '#ef4444' : ahead < 5 ? '#f59e0b' : '#22c55e';
+    box.textContent =
+      '상태          ' + state +
+      '\n앞쪽 버퍼     ' + ahead.toFixed(2) + '초' +
+      '\n최신 지점까지 ' + toEdge + '  (라이브면 = 지연)' +
+      '\n버퍼링        ' + n + '회, 합계 ' + stall.toFixed(1) + '초' +
+      '\n버린 프레임   ' + (q.droppedVideoFrames ?? '-') + ' / ' + (q.totalVideoFrames ?? '-') +
+      '\n해상도        ' + v.videoWidth + 'x' + v.videoHeight +
+      '\nreadyState ' + v.readyState + '  network ' + v.networkState +
+      '\nbuffered ' + (ranges.join(' ') || '-') +
+      '\n(클릭하면 닫힘)';
+  }, 250);
+}
+const overlay = '(' + overlayFn.toString() + ')();';
 $('snippet').value = overlay;
+$('bm').href = 'javascript:' + encodeURIComponent(overlay);
+$('bm').onclick = e => { e.preventDefault(); log('이 버튼은 클릭하지 말고 북마크바로 끌어다 놓으세요', 'warn'); };
 $('copy').onclick = () => navigator.clipboard.writeText(overlay).then(() => log('콘솔 코드를 복사했습니다', 'ok'));
 
 /* 주소창에 ?src=... 를 붙이면 바로 불러옵니다 */
