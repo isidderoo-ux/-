@@ -116,16 +116,17 @@ async function load(src) {
   resetStats();
   log(`소스: ${src}`);
   const isHls = /\.m3u8(\?|$)/i.test(src);
-  if (isHls && !v.canPlayType('application/vnd.apple.mpegurl')) {
-    if (!window.Hls) {
-      try { await loadScript('https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js'); }
-      catch { log('hls.js 를 불러오지 못했습니다', 'bad'); return; }
-    }
+  // HLS는 가능하면 hls.js로 재생 (화질·대역폭·조각 정보까지 볼 수 있음)
+  if (isHls && !window.Hls) {
+    try { await loadScript('https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js'); }
+    catch { log('hls.js 를 불러오지 못해 브라우저 기본 재생을 씁니다', 'warn'); }
+  }
+  if (isHls && window.Hls && Hls.isSupported()) {
     hls = new Hls();
     hls.on(Hls.Events.MANIFEST_PARSED, (_, d) => log(`HLS 매니페스트: 화질 ${d.levels.length}개`));
     hls.on(Hls.Events.LEVEL_SWITCHED, (_, d) => {
       const l = hls.levels[d.level];
-      log(`화질 전환 → ${l.height}p, ${(l.bitrate / 1000).toFixed(0)} kbps`, 'warn');
+      if (hls.levels.length > 1) log(`화질 전환 → ${l.height}p, ${(l.bitrate / 1000).toFixed(0)} kbps`, 'warn');
     });
     hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
       const st = d.frag.stats || d.stats || {};
@@ -188,16 +189,27 @@ function bufferAhead() {
   for (let i = 0; i < b.length; i++) if (t >= b.start(i) - 0.05 && t <= b.end(i)) return b.end(i) - t;
   return 0;
 }
+function liveLatency() {
+  // 라이브: 받을 수 있는 가장 최신 지점(seekable 끝)과 지금 재생 위치의 차이
+  if (isFinite(v.duration)) return null;
+  const r = v.seekable.length ? v.seekable : v.buffered;
+  return r.length ? r.end(r.length - 1) - v.currentTime : null;
+}
 const fmt = s => isFinite(s) ? s.toFixed(2) : String(s);
 
 function snapshot() {
   const ahead = bufferAhead();
   const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
   const stallNow = stats.stallStart ? performance.now() - stats.stallStart : 0;
+  const lv = hls && hls.levels[hls.currentLevel];
+  const isLive = hls ? !!(lv && lv.details && lv.details.live) : v.duration === Infinity;
+  const lat = !isLive ? null : hls ? hls.latency : liveLatency();
   const rows = [
     ['상태', v.error ? '오류' : stats.stallStart ? '버퍼링 중' : v.paused ? '일시정지' : v.ended ? '끝' : '재생 중',
        v.error ? 'bad' : stats.stallStart ? 'warn' : v.paused ? '' : 'ok'],
     ['앞쪽 버퍼', fmt(ahead) + ' 초', ahead < 1 ? 'bad' : ahead < 5 ? 'warn' : 'ok'],
+    ['라이브 여부', isLive ? '라이브' : v.readyState ? '아님 (일반 영상)' : '-'],
+    ['라이브 지연', lat == null ? '-' : fmt(lat) + ' 초', lat == null ? '' : lat > 15 ? 'bad' : lat > 8 ? 'warn' : 'ok'],
     ['현재 / 전체', `${fmt(v.currentTime)} / ${fmt(v.duration)}`],
     ['readyState', `${v.readyState} ${RS[v.readyState]}`, v.readyState < 3 ? 'warn' : ''],
     ['networkState', `${v.networkState} ${NS[v.networkState]}`],
@@ -209,8 +221,8 @@ function snapshot() {
     ['buffered 구간 수', String(v.buffered.length)],
   ];
   if (hls) {
-    const l = hls.levels[hls.currentLevel];
-    rows.push(['HLS 화질', l ? `${l.height}p · ${(l.bitrate / 1000).toFixed(0)} kbps` : '-']);
+    const q2 = lv ? [lv.height ? lv.height + 'p' : '', lv.bitrate ? (lv.bitrate / 1000).toFixed(0) + ' kbps' : ''].filter(Boolean).join(' · ') : '';
+    rows.push(['HLS 화질', (q2 || '정보 없음') + (hls.levels.length > 1 ? ` (${hls.levels.length}개 중)` : '')]);
     rows.push(['추정 대역폭', hls.bandwidthEstimate ? (hls.bandwidthEstimate / 1000).toFixed(0) + ' kbps' : '-']);
     rows.push(['조각 수 / 마지막 속도', `${stats.frags} / ${stats.lastKbps} kbps`]);
     rows.push(['마지막 조각 다운로드', stats.lastFragMs + ' ms']);
@@ -279,7 +291,7 @@ document.body.appendChild(b);let st=0,n=0,tot=0;v.addEventListener('waiting',()=
 v.addEventListener('playing',()=>{if(st){tot+=performance.now()-st;st=0}});
 setInterval(()=>{const t=v.currentTime,r=v.buffered;let a=0,s=[];for(let i=0;i<r.length;i++){s.push(r.start(i).toFixed(1)+'-'+r.end(i).toFixed(1));if(t>=r.start(i)-.05&&t<=r.end(i))a=r.end(i)-t}
 const q=v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():{};b.textContent=
-'앞쪽 버퍼 '+a.toFixed(2)+'s\\n시간 '+t.toFixed(1)+' / '+v.duration.toFixed(1)+'\\nreadyState '+v.readyState+'  network '+v.networkState+
+'앞쪽 버퍼 '+a.toFixed(2)+'s\\n시간 '+t.toFixed(1)+' / '+v.duration.toFixed(1)+'\\n최신 지점까지 '+((x=>x.length?(x.end(x.length-1)-t).toFixed(1):'-')(v.seekable.length?v.seekable:r))+'s (라이브면 = 지연)'+'\\nreadyState '+v.readyState+'  network '+v.networkState+
 '\\n'+v.videoWidth+'x'+v.videoHeight+'  '+(v.paused?'일시정지':'재생')+'\\n버퍼링 '+n+'회, '+((tot+(st?performance.now()-st:0))/1000).toFixed(1)+'s'+
 '\\n버린 프레임 '+(q.droppedVideoFrames??'-')+'/'+(q.totalVideoFrames??'-')+'\\nbuffered '+s.join(' ')},250)})();`;
 $('snippet').value = overlay;
