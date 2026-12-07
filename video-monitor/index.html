@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>영상 버퍼 모니터</title>
+<style>
+  :root { --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --text:#e6e8ee; --dim:#8b93a5;
+          --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --acc:#60a5fa; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif;
+         background:var(--bg); color:var(--text); }
+  header { padding:14px 18px; border-bottom:1px solid var(--line); display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
+  input[type=text] { flex:1; min-width:240px; padding:8px 10px; border-radius:6px; border:1px solid var(--line);
+                     background:var(--panel); color:var(--text); }
+  button, label.btn { padding:8px 12px; border-radius:6px; border:1px solid var(--line); background:#222734;
+                      color:var(--text); cursor:pointer; font:inherit; }
+  button:hover, label.btn:hover { border-color:var(--acc); }
+  main { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:14px; padding:14px 18px; }
+  @media (max-width:900px){ main { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .panel h2 { font-size:13px; color:var(--dim); margin:0 0 8px; font-weight:600; }
+  video { width:100%; background:#000; border-radius:6px; max-height:52vh; }
+  canvas { width:100%; display:block; }
+  #bar { height:26px; margin-top:8px; }
+  #chart { height:140px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:6px; }
+  .kv { background:#11141a; border-radius:6px; padding:6px 8px; }
+  .kv .k { color:var(--dim); font-size:11px; }
+  .kv .v { font-variant-numeric:tabular-nums; font-size:15px; word-break:break-all; }
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)}
+  #log { height:220px; overflow:auto; font:12px/1.45 ui-monospace, Menlo, monospace; background:#11141a; border-radius:6px; padding:6px 8px; }
+  #log div { white-space:pre-wrap; }
+  #ranges { font:12px ui-monospace, Menlo, monospace; color:var(--dim); margin-top:6px; }
+  .legend { color:var(--dim); font-size:12px; margin-top:4px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin:0 4px 0 10px; vertical-align:-1px; }
+  details { margin-top:10px; color:var(--dim); }
+  code { background:#11141a; padding:1px 5px; border-radius:4px; }
+  textarea { width:100%; height:70px; background:#11141a; color:var(--text); border:1px solid var(--line); border-radius:6px; font:11px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>영상 버퍼 모니터</h1>
+  <input id="url" type="text" placeholder="영상 주소 (mp4, webm, HLS .m3u8 …)" />
+  <button id="load">불러오기</button>
+  <label class="btn">파일 열기<input id="file" type="file" accept="video/*" hidden /></label>
+  <button id="clear">로그 지우기</button>
+</header>
+
+<main>
+  <section>
+    <div class="panel">
+      <video id="v" controls playsinline muted></video>
+      <canvas id="bar"></canvas>
+      <div class="legend"><i style="background:#3b82f6"></i>버퍼된 구간<i style="background:#fff"></i>재생 위치</div>
+      <div id="ranges">buffered: -</div>
+    </div>
+    <div class="panel" style="margin-top:14px">
+      <h2>앞쪽 버퍼(초) — 최근 60초</h2>
+      <canvas id="chart"></canvas>
+    </div>
+  </section>
+
+  <section>
+    <div class="panel">
+      <h2>상태</h2>
+      <div class="grid" id="stats"></div>
+    </div>
+    <div class="panel" style="margin-top:14px">
+      <h2>이벤트 로그</h2>
+      <div id="log"></div>
+      <details>
+        <summary>다른 사이트에서 재생 중인 영상 보기</summary>
+        <p>보고 싶은 페이지에서 개발자 도구 콘솔(F12)을 열고 아래 코드를 붙여 넣으면,
+           그 페이지의 첫 번째 <code>&lt;video&gt;</code> 위에 버퍼·상태 표시가 붙습니다.</p>
+        <textarea id="snippet" readonly></textarea>
+        <button id="copy">코드 복사</button>
+      </details>
+    </div>
+  </section>
+</main>
+
+<script>
+const v = document.getElementById('v');
+const $ = id => document.getElementById(id);
+let hls = null;
+
+/* ---------- 로그 ---------- */
+const t0 = performance.now();
+function log(msg, cls = '') {
+  const s = ((performance.now() - t0) / 1000).toFixed(2).padStart(8);
+  const d = document.createElement('div');
+  d.textContent = `[${s}s] ${msg}`;
+  if (cls) d.className = cls;
+  const box = $('log');
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+  box.appendChild(d);
+  while (box.children.length > 500) box.firstChild.remove();
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+/* ---------- 소스 불러오기 ---------- */
+function loadScript(src) {
+  return new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = ok; s.onerror = fail;
+    document.head.appendChild(s);
+  });
+}
+
+async function load(src) {
+  if (!src) return;
+  if (hls) { hls.destroy(); hls = null; }
+  resetStats();
+  log(`소스: ${src}`);
+  const isHls = /\.m3u8(\?|$)/i.test(src);
+  if (isHls && !v.canPlayType('application/vnd.apple.mpegurl')) {
+    if (!window.Hls) {
+      try { await loadScript('https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js'); }
+      catch { log('hls.js 를 불러오지 못했습니다', 'bad'); return; }
+    }
+    hls = new Hls();
+    hls.on(Hls.Events.MANIFEST_PARSED, (_, d) => log(`HLS 매니페스트: 화질 ${d.levels.length}개`));
+    hls.on(Hls.Events.LEVEL_SWITCHED, (_, d) => {
+      const l = hls.levels[d.level];
+      log(`화질 전환 → ${l.height}p, ${(l.bitrate / 1000).toFixed(0)} kbps`, 'warn');
+    });
+    hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
+      const st = d.frag.stats || d.stats || {};
+      const ms = (st.loading?.end ?? 0) - (st.loading?.start ?? 0);
+      const bytes = st.total ?? st.loaded ?? 0;
+      stats.frags++;
+      if (ms > 0 && bytes) stats.lastKbps = (bytes * 8 / ms).toFixed(0);
+      stats.lastFragMs = ms > 0 ? ms.toFixed(0) : '-';
+    });
+    hls.on(Hls.Events.ERROR, (_, d) => log(`HLS 오류: ${d.type} / ${d.details}${d.fatal ? ' (치명적)' : ''}`, d.fatal ? 'bad' : 'warn'));
+    hls.loadSource(src);
+    hls.attachMedia(v);
+  } else {
+    v.src = src;
+  }
+  v.play().catch(() => log('자동재생이 막혔습니다. ▶ 버튼을 눌러 주세요.', 'warn'));
+}
+
+$('load').onclick = () => load($('url').value.trim());
+$('url').onkeydown = e => { if (e.key === 'Enter') load($('url').value.trim()); };
+$('file').onchange = e => { const f = e.target.files[0]; if (f) load(URL.createObjectURL(f)); };
+$('clear').onclick = () => { $('log').innerHTML = ''; };
+
+/* ---------- 이벤트 ---------- */
+const stats = {};
+const history = []; // [time, ahead]
+function resetStats() {
+  Object.assign(stats, { stalls: 0, stallStart: 0, stallTotal: 0, frags: 0, lastKbps: '-', lastFragMs: '-' });
+  history.length = 0;
+}
+resetStats();
+
+const EVENTS = ['loadstart','loadedmetadata','loadeddata','canplay','canplaythrough','play','playing','pause',
+                'waiting','stalled','seeking','seeked','ended','emptied','abort','error','ratechange','resize','suspend'];
+const quiet = new Set(['suspend']);
+EVENTS.forEach(ev => v.addEventListener(ev, () => {
+  // 처음 로딩(readyState 0)은 버퍼링으로 세지 않음
+  if (ev === 'waiting' && v.readyState > 0) { stats.stalls++; stats.stallStart = performance.now(); }
+  if ((ev === 'playing' || ev === 'seeked') && stats.stallStart) {
+    const dur = performance.now() - stats.stallStart;
+    stats.stallTotal += dur; stats.stallStart = 0;
+    log(`버퍼링 끝 (${(dur / 1000).toFixed(2)}초 멈춤)`, 'ok');
+  }
+  if (quiet.has(ev)) return;
+  let cls = '';
+  if (ev === 'waiting' || ev === 'stalled') cls = 'warn';
+  if (ev === 'error') cls = 'bad';
+  let extra = '';
+  if (ev === 'error' && v.error) extra = ` code=${v.error.code} ${v.error.message || ''}`;
+  if (ev === 'resize') extra = ` ${v.videoWidth}×${v.videoHeight}`;
+  log(ev + extra, cls);
+}));
+
+/* ---------- 상태 계산 ---------- */
+const RS = ['HAVE_NOTHING','HAVE_METADATA','HAVE_CURRENT_DATA','HAVE_FUTURE_DATA','HAVE_ENOUGH_DATA'];
+const NS = ['EMPTY','IDLE','LOADING','NO_SOURCE'];
+
+function bufferAhead() {
+  const t = v.currentTime, b = v.buffered;
+  for (let i = 0; i < b.length; i++) if (t >= b.start(i) - 0.05 && t <= b.end(i)) return b.end(i) - t;
+  return 0;
+}
+const fmt = s => isFinite(s) ? s.toFixed(2) : String(s);
+
+function snapshot() {
+  const ahead = bufferAhead();
+  const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+  const stallNow = stats.stallStart ? performance.now() - stats.stallStart : 0;
+  const rows = [
+    ['상태', v.error ? '오류' : stats.stallStart ? '버퍼링 중' : v.paused ? '일시정지' : v.ended ? '끝' : '재생 중',
+       v.error ? 'bad' : stats.stallStart ? 'warn' : v.paused ? '' : 'ok'],
+    ['앞쪽 버퍼', fmt(ahead) + ' 초', ahead < 1 ? 'bad' : ahead < 5 ? 'warn' : 'ok'],
+    ['현재 / 전체', `${fmt(v.currentTime)} / ${fmt(v.duration)}`],
+    ['readyState', `${v.readyState} ${RS[v.readyState]}`, v.readyState < 3 ? 'warn' : ''],
+    ['networkState', `${v.networkState} ${NS[v.networkState]}`],
+    ['해상도', v.videoWidth ? `${v.videoWidth}×${v.videoHeight}` : '-'],
+    ['버퍼링 횟수', String(stats.stalls), stats.stalls ? 'warn' : ''],
+    ['멈춘 시간 합계', ((stats.stallTotal + stallNow) / 1000).toFixed(2) + ' 초'],
+    ['버린 프레임', q ? `${q.droppedVideoFrames} / ${q.totalVideoFrames}` : '지원 안 함', q && q.droppedVideoFrames ? 'warn' : ''],
+    ['재생 속도', v.playbackRate + 'x'],
+    ['buffered 구간 수', String(v.buffered.length)],
+  ];
+  if (hls) {
+    const l = hls.levels[hls.currentLevel];
+    rows.push(['HLS 화질', l ? `${l.height}p · ${(l.bitrate / 1000).toFixed(0)} kbps` : '-']);
+    rows.push(['추정 대역폭', hls.bandwidthEstimate ? (hls.bandwidthEstimate / 1000).toFixed(0) + ' kbps' : '-']);
+    rows.push(['조각 수 / 마지막 속도', `${stats.frags} / ${stats.lastKbps} kbps`]);
+    rows.push(['마지막 조각 다운로드', stats.lastFragMs + ' ms']);
+  }
+  $('stats').innerHTML = rows.map(([k, val, c = '']) =>
+    `<div class="kv"><div class="k">${k}</div><div class="v ${c}">${val}</div></div>`).join('');
+
+  const r = [];
+  for (let i = 0; i < v.buffered.length; i++) r.push(`[${fmt(v.buffered.start(i))} – ${fmt(v.buffered.end(i))}]`);
+  $('ranges').textContent = 'buffered: ' + (r.join(' ') || '-');
+
+  const now = performance.now() / 1000;
+  history.push([now, ahead]);
+  while (history.length && history[0][0] < now - 60) history.shift();
+}
+
+/* ---------- 그리기 ---------- */
+function fit(c) {
+  const dpr = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return [g, w, h];
+}
+
+function drawBar() {
+  const [g, w, h] = fit($('bar'));
+  g.fillStyle = '#11141a'; g.fillRect(0, 0, w, h);
+  let dur = v.duration;
+  if (!isFinite(dur)) dur = v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0; // 라이브
+  if (!dur) return;
+  g.fillStyle = '#3b82f6';
+  for (let i = 0; i < v.buffered.length; i++) {
+    const x = v.buffered.start(i) / dur * w, x2 = v.buffered.end(i) / dur * w;
+    g.fillRect(x, 4, Math.max(1, x2 - x), h - 8);
+  }
+  g.fillStyle = '#fff';
+  g.fillRect(Math.min(w - 2, v.currentTime / dur * w), 0, 2, h);
+}
+
+function drawChart() {
+  const [g, w, h] = fit($('chart'));
+  g.fillStyle = '#11141a'; g.fillRect(0, 0, w, h);
+  const max = Math.max(10, ...history.map(p => p[1])) * 1.1;
+  const now = performance.now() / 1000;
+  g.strokeStyle = '#2a2f3a'; g.fillStyle = '#8b93a5'; g.font = '10px system-ui';
+  for (let s = 0; s <= max; s += max > 40 ? 10 : 5) {
+    const y = h - s / max * h; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+    g.fillText(s + 's', 4, y - 2);
+  }
+  if (history.length < 2) return;
+  g.strokeStyle = '#60a5fa'; g.lineWidth = 2; g.beginPath();
+  history.forEach(([t, a], i) => {
+    const x = w - (now - t) / 60 * w, y = h - a / max * h;
+    i ? g.lineTo(x, y) : g.moveTo(x, y);
+  });
+  g.stroke(); g.lineWidth = 1;
+}
+
+setInterval(snapshot, 250);
+(function loop() { drawBar(); drawChart(); requestAnimationFrame(loop); })();
+snapshot();
+
+/* ---------- 다른 페이지용 콘솔 코드 ---------- */
+const overlay = `(()=>{const v=document.querySelector('video');if(!v)return alert('video 없음');
+const b=document.createElement('pre');b.style.cssText='position:fixed;z-index:2147483647;top:8px;right:8px;margin:0;padding:8px 10px;background:rgba(0,0,0,.8);color:#0f0;font:12px monospace;border-radius:6px;pointer-events:none';
+document.body.appendChild(b);let st=0,n=0,tot=0;v.addEventListener('waiting',()=>{n++;st=performance.now()});
+v.addEventListener('playing',()=>{if(st){tot+=performance.now()-st;st=0}});
+setInterval(()=>{const t=v.currentTime,r=v.buffered;let a=0,s=[];for(let i=0;i<r.length;i++){s.push(r.start(i).toFixed(1)+'-'+r.end(i).toFixed(1));if(t>=r.start(i)-.05&&t<=r.end(i))a=r.end(i)-t}
+const q=v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():{};b.textContent=
+'앞쪽 버퍼 '+a.toFixed(2)+'s\\n시간 '+t.toFixed(1)+' / '+v.duration.toFixed(1)+'\\nreadyState '+v.readyState+'  network '+v.networkState+
+'\\n'+v.videoWidth+'x'+v.videoHeight+'  '+(v.paused?'일시정지':'재생')+'\\n버퍼링 '+n+'회, '+((tot+(st?performance.now()-st:0))/1000).toFixed(1)+'s'+
+'\\n버린 프레임 '+(q.droppedVideoFrames??'-')+'/'+(q.totalVideoFrames??'-')+'\\nbuffered '+s.join(' ')},250)})();`;
+$('snippet').value = overlay;
+$('copy').onclick = () => navigator.clipboard.writeText(overlay).then(() => log('콘솔 코드를 복사했습니다', 'ok'));
+
+/* 주소창에 ?src=... 를 붙이면 바로 불러옵니다 */
+const qs = new URLSearchParams(location.search).get('src');
+if (qs) { $('url').value = qs; load(qs); }
+</script>
+</body>
+</html>
