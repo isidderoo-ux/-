@@ -16,7 +16,7 @@
  * ※ 코드를 고친 뒤에는 [배포] > [배포 관리] > 수정(연필) > 버전 "새 버전" 으로 다시 배포해야 반영됩니다.
  *
  * [시트 구성] "응답" 탭 한 줄 = 한 사람의 제출
- *   제출일시 | 소속 | 부 | 지역 | 이름 | 유형 | 날개 | 천 국 가 는 길 함 께 가 자(칸별 합계) | 1번 ~ 81번 답
+ *   제출일시 | 소속 | 지역 | 구역 | 이름 | 유형 | 날개 | 천 국 가 는 길 함 께 가 자(칸별 합계) | 1번 ~ 81번 답
  *   (유형 = 가장 높은 칸의 동물, 동점이면 " / " 로 함께 기록)
  */
 
@@ -44,7 +44,7 @@ function doPost(e) {
     const scores = d.scores || {};
     const row = [
       Utilities.formatDate(new Date(), "Asia/Seoul", "yyyy-MM-dd HH:mm:ss"),
-      d.group, safeText(d.dept), safeText(d.region), safeText(d.name),
+      d.group, safeText(d.area != null ? d.area : d.dept), safeText(d.zone != null ? d.zone : d.region), safeText(d.name),
       safeText(d.result, 120), safeText(d.wing, 120),
     ]
       .concat(SCORE_KEYS.map((k) => Number(scores[k]) || 0))
@@ -60,7 +60,7 @@ function doPost(e) {
 
 // 브라우저로 웹 앱 주소(…/exec)를 열면 배포 상태를 보여줌 (배포 확인용)
 function doGet() {
-  return json({ ok: true, app: "survey", version: 3, groups: GROUPS });
+  return json({ ok: true, app: "survey", version: 4, groups: GROUPS });
 }
 
 function getSheet() {
@@ -68,7 +68,7 @@ function getSheet() {
   let sheet = ss.getSheetByName(SHEET_NAME);
   if (!sheet) {
     sheet = ss.insertSheet(SHEET_NAME);
-    const headers = ["제출일시", "소속", "부", "지역", "이름", "유형", "날개"].concat(SCORE_LABELS);
+    const headers = ["제출일시", "소속", "지역", "구역", "이름", "유형", "날개"].concat(SCORE_LABELS);
     for (let i = 1; i <= N; i++) headers.push(i + "번");
     sheet.appendRow(headers);
     sheet.setFrozenRows(1);
@@ -76,10 +76,12 @@ function getSheet() {
     sheet.getRange("A:E").setNumberFormat("@");
     sheet.getRange(1, 6, 1, 11).setBackground("#eef2ff").setFontWeight("bold");
   }
+  // 예전 머리글(부·지역)을 지역·구역으로 바꿈
+  if (sheet.getRange("C1").getValue() === "부") sheet.getRange("C1:D1").setValues([["지역", "구역"]]);
   return sheet;
 }
 
-// 관리자 통계용: 응답마다 소속·부·지역과 최고점 칸(동점이면 여러 개)만 돌려줌. 이름과 답은 보내지 않음.
+// 관리자 통계용: 응답마다 소속·지역·구역과 최고점 칸(동점이면 여러 개)만 돌려줌. 이름과 답은 보내지 않음.
 function stats(d) {
   const error = checkPassword(d);
   if (error) return { ok: false, error: error };

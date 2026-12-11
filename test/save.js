@@ -3,7 +3,7 @@
 // SAVE_URL 이 비어 있으면 서버로 보내지 않고 이 휴대폰에만 기록합니다(시험용).
 //
 // 보내는 내용(JSON):
-// { submittedAt, group, dept, region, name,
+// { submittedAt, group, area(지역 번호), zone(구역 번호), name, dept(=area), region(=zone),
 //   answers: [81개 숫자 1~5], scores: {천,국,가1,는,길,함,께,가2,자 칸별 합계} }
 
 window.SAVE_URL = "https://script.google.com/macros/s/AKfycby50fpv10qoNlG3Ie-G39-6W3-716-lrApu8AkU9qkskBbSmd1xTq9nLVz-4h4hoQ/exec";

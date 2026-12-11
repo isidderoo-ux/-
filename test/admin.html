@@ -64,8 +64,8 @@
   <section id="view" hidden>
     <div class="box filters">
       <div><label for="fg">소속</label><select id="fg"></select></div>
-      <div><label for="fd">부</label><select id="fd"></select></div>
-      <div><label for="fr">지역</label><select id="fr"></select></div>
+      <div><label for="fd">지역</label><select id="fd"></select></div>
+      <div><label for="fr">구역</label><select id="fr"></select></div>
     </div>
 
     <div class="box total" style="margin-top:12px"><span>검사한 사람</span><b id="total">0</b><span>명</span></div>
@@ -124,9 +124,9 @@
   function fillFilters() {
     opts($("fg"), GROUPS, "");
     const g = $("fg").value;
-    opts($("fd"), uniq(rows.filter((r) => !g || r.g === g).map((r) => r.d)), "부");
+    opts($("fd"), uniq(rows.filter((r) => !g || r.g === g).map((r) => r.d)), "지역");
     const d = $("fd").value;
-    opts($("fr"), uniq(rows.filter((r) => (!g || r.g === g) && (!d || r.d === d)).map((r) => r.r)), "지역");
+    opts($("fr"), uniq(rows.filter((r) => (!g || r.g === g) && (!d || r.d === d)).map((r) => r.r)), "구역");
   }
 
   function render() {

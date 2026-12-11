@@ -99,8 +99,10 @@
 
   // 상태: 이름 등은 다음에도 쓰도록 기억, 답은 중간에 나가도 이어서 하도록 기억
   let st = JSON.parse(localStorage.getItem(KEY) || "null") || {};
-  st.info = st.info || { group: "", dept: "", region: "", name: "" };
-  ["dept", "region"].forEach((k) => (st.info[k] = String(st.info[k] || "").replace(/\D/g, "")));
+  st.info = st.info || { group: "", area: "", zone: "", name: "" };
+  // 예전 입력(부·지역)은 뜻이 달라서 이어 쓰지 않음
+  delete st.info.dept; delete st.info.region;
+  ["area", "zone"].forEach((k) => (st.info[k] = String(st.info[k] || "").replace(/\D/g, "")));
   st.answers = st.answers || [];
   st.idx = st.idx || 0;
   const save = () => localStorage.setItem(KEY, JSON.stringify(st));
@@ -123,25 +125,25 @@
       <div class="panel">
       <label class="t">소속</label>
       <div class="chips" id="groups">${GROUPS.map((g) => `<button type="button" data-g="${g}" class="${i.group === g ? "on" : ""}">${g}</button>`).join("")}</div>
-      <label class="t" for="dept">부</label>
-      <div class="suffix"><input type="text" id="dept" inputmode="numeric" value="${esc(i.dept)}" placeholder="숫자만 입력 (예: 1)" autocomplete="off"><span>부</span></div>
-      <label class="t" for="region">지역</label>
-      <div class="suffix"><input type="text" id="region" inputmode="numeric" value="${esc(i.region)}" placeholder="숫자만 입력 (예: 1)" autocomplete="off"><span>지역</span></div>
+      <label class="t" for="area">지역</label>
+      <div class="suffix"><input type="text" id="area" inputmode="numeric" pattern="[0-9]*" value="${esc(i.area)}" placeholder="숫자만 입력 (예: 1)" autocomplete="off"><span>지역</span></div>
+      <label class="t" for="zone">구역</label>
+      <div class="suffix"><input type="text" id="zone" inputmode="numeric" pattern="[0-9]*" value="${esc(i.zone)}" placeholder="숫자만 입력 (예: 1)" autocomplete="off"><span>구역</span></div>
       <label class="t" for="name">이름</label>
       <input type="text" id="name" value="${esc(i.name)}" placeholder="이름" autocomplete="name">
       </div>
       <div class="spacer"></div>
       <button class="primary" id="next" disabled>${st.answers.some(Boolean) ? "이어서 하기" : "검사 시작"}</button>`;
     const check = () => {
-      // 부·지역은 숫자만 받음 (다른 글자는 입력하는 즉시 지움)
-      ["dept", "region"].forEach((k) => {
+      // 지역·구역은 숫자만 받음 (다른 글자는 입력하는 즉시 지움)
+      ["area", "zone"].forEach((k) => {
         const el = app.querySelector("#" + k), v = el.value.replace(/\D/g, "").slice(0, 4);
         if (el.value !== v) el.value = v;
         i[k] = v;
       });
       i.name = app.querySelector("#name").value.trim();
       save();
-      app.querySelector("#next").disabled = !(i.group && i.dept && i.region && i.name);
+      app.querySelector("#next").disabled = !(i.group && i.area && i.zone && i.name);
     };
     app.querySelector("#groups").onclick = (e) => {
       const b = e.target.closest("button"); if (!b) return;
@@ -195,7 +197,8 @@
     const btn = app.querySelector("#submit");
     btn.disabled = true; btn.textContent = "보내는 중…";
     const sc0 = scores(), an = analyze(sc0);
-    const payload = { submittedAt: new Date().toISOString(), ...st.info, answers: st.answers.slice(0, N), scores: sc0,
+    // dept·region 은 이미 배포된 Apps Script 호환용 (시트의 같은 열에 지역·구역이 들어감)
+    const payload = { submittedAt: new Date().toISOString(), ...st.info, dept: st.info.area, region: st.info.zone, answers: st.answers.slice(0, N), scores: sc0,
       result: an.top.map(label).join(" / "), wing: an.top.map((t) => t.wings.map(label).join(", ")).join(" / ") };
     try {
       await window.saveResult(payload);
@@ -276,7 +279,7 @@
       ${past
         ? `<div class="top"><button id="home">‹ 처음으로</button></div><div class="done" style="margin-top:2vh"><h1>지난 결과</h1><p class="sub">${new Date(past.at).toLocaleDateString("ko-KR")}에 제출한 결과예요.</p></div>`
         : `<div class="done"><div class="em">🎀</div><h1>제출 완료</h1><p class="sub">설문에 참여해 주셔서 감사합니다.</p></div>`}
-      <div class="who">${esc(i.group)} · ${esc(i.dept)}부 · ${esc(i.region)}지역 · ${esc(i.name)}</div>
+      <div class="who">${esc(i.group)} · ${i.area !== undefined ? `${esc(i.area)}지역 · ${esc(i.zone)}구역` : `${esc(i.dept)}부 · ${esc(i.region)}지역`} · ${esc(i.name)}</div>
       ${res}
       <div class="spacer"></div>
       <button class="ghost" id="home2">처음 화면으로</button>`;
