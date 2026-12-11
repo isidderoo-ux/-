@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>설문지 QR 인쇄</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    @page { size: A4; margin: 12mm; }
+    body { margin: 0; background: #f1f5f9; color: #1e293b; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
+    .bar { padding: 16px; text-align: center; font-size: 14px; color: #475569; }
+    .bar button { font: inherit; font-size: 16px; border: 0; border-radius: 999px; padding: 10px 20px; margin: 8px 4px 0; background: #e2e8f0; cursor: pointer; }
+    .bar button.on, .bar .print { background: #e8457c; color: #fff; }
+    .page { width: 186mm; min-height: 273mm; margin: 0 auto 16px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.12); display: grid; gap: 6mm; padding: 6mm; box-sizing: border-box; }
+    .n1 { grid-template-columns: 1fr; }
+    .n4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+    .item { border: 1.2mm solid #e8457c; border-radius: 6mm; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+    .item h2 { margin: 0 0 6mm; font-size: 14mm; color: #e8457c; }
+    .qr { width: 120mm; height: 120mm; }
+    .qr img, .qr canvas { width: 100% !important; height: 100% !important; display: block; }
+    .item p { margin: 6mm 0 0; font-size: 7mm; }
+    .n4 h2 { font-size: 7mm; margin-bottom: 3mm; } .n4 .qr { width: 55mm; height: 55mm; } .n4 p { font-size: 4mm; margin-top: 3mm; }
+    @media print { body { background: #fff; } .bar { display: none; } .page { box-shadow: none; margin: 0; } }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div>검사지에 붙일 QR 코드입니다. 휴대폰 카메라로 찍으면 설문 페이지가 열립니다.</div>
+    <button data-n="1" class="on">1장에 1개</button><button data-n="4">1장에 4개</button>
+    <button class="print" onclick="window.print()">인쇄</button>
+    <div id="url" style="margin-top:8px"></div>
+  </div>
+  <div class="page n1" id="page"></div>
+<script>
+  // 설문 페이지 주소 (이 파일과 같은 폴더의 index.html)
+  const URL_ = new URL("./", location.href).href.replace(/^file:.*/, "https://attend.iasis-ministry.org/test/");
+  document.getElementById("url").textContent = URL_;
+  function render(n) {
+    const page = document.getElementById("page");
+    page.className = "page n" + n;
+    page.innerHTML = Array.from({ length: n }, () => `<div class="item"><h2>구역(부서) 설문지</h2><div class="qr"></div><p>카메라로 찍고 설문에 참여해 주세요</p></div>`).join("");
+    page.querySelectorAll(".qr").forEach((el) => new QRCode(el, { text: URL_, width: 512, height: 512, correctLevel: QRCode.CorrectLevel.M }));
+  }
+  document.querySelectorAll(".bar button[data-n]").forEach((b) => (b.onclick = () => {
+    document.querySelectorAll(".bar button[data-n]").forEach((x) => x.classList.toggle("on", x === b));
+    render(+b.dataset.n);
+  }));
+  render(1);
+</script>
+</body>
+</html>
