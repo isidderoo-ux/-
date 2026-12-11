@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>애니어그램 검사 QR 인쇄</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    @page { size: A4; margin: 15mm; }
+    body { margin: 0; background: #f1f5f9; font-family: system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1f2937; }
+    .bar { padding: 16px; text-align: center; }
+    .bar button { font-size: 16px; border: 0; border-radius: 999px; padding: 10px 22px; background: #4f46e5; color: #fff; cursor: pointer; }
+    .page { width: 180mm; min-height: 260mm; margin: 0 auto 16px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.12);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 10mm; box-sizing: border-box; }
+    h1 { font-size: 13mm; margin: 0 0 4mm; }
+    .s { font-size: 6mm; color: #4b5563; margin: 0 0 12mm; }
+    #qr { width: 120mm; height: 120mm; }
+    #qr img, #qr canvas { width: 100% !important; height: 100% !important; }
+    .u { margin-top: 10mm; font-size: 5mm; color: #6b7280; word-break: break-all; }
+    @media print { body { background: #fff; } .bar { display: none; } .page { box-shadow: none; margin: 0; } }
+  </style>
+</head>
+<body>
+  <div class="bar"><button onclick="print()">인쇄하기</button></div>
+  <div class="page">
+    <h1>애니어그램 검사</h1>
+    <p class="s">휴대폰 카메라로 QR을 찍고<br />소속 · 부서 · 지역 · 이름을 입력한 뒤 검사하세요.</p>
+    <div id="qr"></div>
+    <div class="u" id="u"></div>
+  </div>
+  <script>
+    const url = new URL("./", location.href).href;
+    document.getElementById("u").textContent = url;
+    new QRCode(document.getElementById("qr"), { text: url, width: 600, height: 600, correctLevel: QRCode.CorrectLevel.M });
+  </script>
+</body>
+</html>
