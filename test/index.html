@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#4f46e5" />
   <title>구역(부서) 설문지</title>
   <link rel="icon" type="image/png" href="../favicon.png" />
-  <script src="questions.js?v=20261211"></script>
-  <script src="save.js?v=20261211b"></script>
+  <script src="questions.js?v=20261211c"></script>
+  <script src="save.js?v=20261211c"></script>
   <style>
     :root { --main: #4f46e5; --soft: #eef2ff; --line: #e2e8f0; --text: #1e293b; --sub: #64748b; }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -17,7 +17,7 @@
     h1 { font-size: 22px; margin: 8px 0 4px; }
     .sub { color: var(--sub); font-size: 14px; margin: 0 0 20px; line-height: 1.5; }
     label.t { display: block; font-weight: 700; font-size: 15px; margin: 18px 0 8px; }
-    .chips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
     .chips button { padding: 13px 0; font-size: 16px; }
     input[type=text] { width: 100%; font-size: 17px; padding: 14px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; outline: none; }
     input[type=text]:focus { border-color: var(--main); }
@@ -64,7 +64,7 @@
 <script>
   // 제출 후 본인에게 칸별 점수를 보여줄지 (false = "제출 완료"만 표시)
   const SHOW_RESULT = true;
-  const GROUPS = ["교역", "자문", "장년", "부녀", "청년"];
+  const GROUPS = ["교역", "자문", "장년", "부녀", "청년", "학생"];
 
   const S = window.SURVEY, N = S.questions.length;
   const KEY = "survey_v1";
@@ -74,6 +74,7 @@
   // 상태: 이름 등은 다음에도 쓰도록 기억, 답은 중간에 나가도 이어서 하도록 기억
   let st = JSON.parse(localStorage.getItem(KEY) || "null") || {};
   st.info = st.info || { group: "", dept: "", region: "", name: "" };
+  ["dept", "region"].forEach((k) => (st.info[k] = String(st.info[k] || "").replace(/\D/g, "")));
   st.answers = st.answers || [];
   st.idx = st.idx || 0;
   const save = () => localStorage.setItem(KEY, JSON.stringify(st));
@@ -86,17 +87,20 @@
       <label class="t">소속</label>
       <div class="chips" id="groups">${GROUPS.map((g) => `<button type="button" data-g="${g}" class="${i.group === g ? "on" : ""}">${g}</button>`).join("")}</div>
       <label class="t" for="dept">부</label>
-      <div class="suffix"><input type="text" id="dept" value="${esc(i.dept)}" placeholder="예: 1" autocomplete="off"><span>부</span></div>
+      <div class="suffix"><input type="text" id="dept" inputmode="numeric" value="${esc(i.dept)}" placeholder="숫자만 입력 (예: 1)" autocomplete="off"><span>부</span></div>
       <label class="t" for="region">지역</label>
-      <div class="suffix"><input type="text" id="region" value="${esc(i.region)}" placeholder="예: 강남" autocomplete="off"><span>지역</span></div>
+      <div class="suffix"><input type="text" id="region" inputmode="numeric" value="${esc(i.region)}" placeholder="숫자만 입력 (예: 3)" autocomplete="off"><span>지역</span></div>
       <label class="t" for="name">이름</label>
       <input type="text" id="name" value="${esc(i.name)}" placeholder="이름" autocomplete="name">
       <div class="spacer"></div>
       <button class="primary" id="next" disabled>${st.answers.some(Boolean) ? "이어서 하기" : "검사 시작"}</button>`;
-    const strip = (v, suf) => v.trim().replace(new RegExp(suf + "$"), "").trim();
     const check = () => {
-      i.dept = strip(app.querySelector("#dept").value, "부");
-      i.region = strip(app.querySelector("#region").value, "지역");
+      // 부·지역은 숫자만 받음 (다른 글자는 입력하는 즉시 지움)
+      ["dept", "region"].forEach((k) => {
+        const el = app.querySelector("#" + k), v = el.value.replace(/\D/g, "").slice(0, 4);
+        if (el.value !== v) el.value = v;
+        i[k] = v;
+      });
       i.name = app.querySelector("#name").value.trim();
       save();
       app.querySelector("#next").disabled = !(i.group && i.dept && i.region && i.name);
