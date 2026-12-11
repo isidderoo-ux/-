@@ -14,14 +14,15 @@
  * ※ 코드를 고친 뒤에는 [배포] > [배포 관리] > 수정(연필) > 버전 "새 버전" 으로 다시 배포해야 반영됩니다.
  *
  * [시트 구성] "응답" 탭 한 줄 = 한 사람의 제출
- *   제출일시 | 소속 | 부 | 지역 | 이름 | 천 국 가 는 길 함 께 가 자(칸별 합계) | 1번 ~ 81번 답
+ *   제출일시 | 소속 | 부 | 지역 | 이름 | 유형 | 날개 | 천 국 가 는 길 함 께 가 자(칸별 합계) | 1번 ~ 81번 답
+ *   (유형 = 가장 높은 칸의 동물, 동점이면 " / " 로 함께 기록)
  */
 
 const SHEET_NAME = "응답";
 const N = 81;
 const GROUPS = ["교역", "자문", "장년", "부녀", "청년"];
 const SCORE_KEYS = ["천", "국", "가1", "는", "길", "함", "께", "가2", "자"];
-const SCORE_LABELS = ["천", "국", "가", "는", "길", "함", "께", "가", "자"];
+const SCORE_LABELS = ["천(소)", "국(독수리)", "가(부엉이)", "는(원숭이)", "길(코끼리)", "함(강아지)", "께(고양이)", "가(사슴)", "자(호랑이)"];
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -37,6 +38,7 @@ function doPost(e) {
     const row = [
       Utilities.formatDate(new Date(), "Asia/Seoul", "yyyy-MM-dd HH:mm:ss"),
       d.group, safeText(d.dept), safeText(d.region), safeText(d.name),
+      safeText(d.result, 120), safeText(d.wing, 120),
     ]
       .concat(SCORE_KEYS.map((k) => Number(scores[k]) || 0))
       .concat(answers);
@@ -54,13 +56,13 @@ function getSheet() {
   let sheet = ss.getSheetByName(SHEET_NAME);
   if (!sheet) {
     sheet = ss.insertSheet(SHEET_NAME);
-    const headers = ["제출일시", "소속", "부", "지역", "이름"].concat(SCORE_LABELS);
+    const headers = ["제출일시", "소속", "부", "지역", "이름", "유형", "날개"].concat(SCORE_LABELS);
     for (let i = 1; i <= N; i++) headers.push(i + "번");
     sheet.appendRow(headers);
     sheet.setFrozenRows(1);
     sheet.setFrozenColumns(5);
     sheet.getRange("A:E").setNumberFormat("@");
-    sheet.getRange(1, 6, 1, 9).setBackground("#eef2ff").setFontWeight("bold");
+    sheet.getRange(1, 6, 1, 11).setBackground("#eef2ff").setFontWeight("bold");
   }
   return sheet;
 }
@@ -78,8 +80,8 @@ function deleteOldResponses() {
   }
 }
 
-function safeText(v) {
-  const s = String(v || "").trim().slice(0, 30);
+function safeText(v, max) {
+  const s = String(v || "").trim().slice(0, max || 30);
   return /^[=+\-@]/.test(s) ? "'" + s : s;
 }
 

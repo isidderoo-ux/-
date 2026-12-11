@@ -42,9 +42,18 @@
     .done { text-align: center; margin-top: 18vh; }
     .done .em { font-size: 56px; }
     .who { background: #fff; border-radius: 12px; padding: 12px 14px; font-size: 15px; color: var(--sub); margin-top: 16px; }
-    table.score { width: 100%; border-collapse: collapse; margin-top: 18px; background: #fff; border-radius: 12px; overflow: hidden; font-size: 16px; }
-    table.score td { border: 1px solid var(--line); text-align: center; padding: 10px 0; }
-    table.score tr:first-child td { background: var(--soft); font-weight: 700; }
+    .rh { font-size: 18px; margin: 28px 0 10px; } .rh small { font-size: 14px; color: var(--sub); font-weight: 400; }
+    .card { background: #fff; border-radius: 16px; padding: 20px 18px; margin-bottom: 12px; text-align: center; }
+    .card .big { font-size: 64px; line-height: 1; }
+    .card .nm { font-size: 24px; font-weight: 800; margin-top: 8px; } .card .nm small { font-size: 15px; color: var(--main); font-weight: 700; }
+    .card .ds { margin: 8px 0 14px; line-height: 1.55; word-break: keep-all; }
+    .card dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; margin: 0; text-align: left; font-size: 15px; border-top: 1px solid var(--line); padding-top: 14px; }
+    .card dt { color: var(--sub); } .card dd { margin: 0; font-weight: 600; }
+    .bars { background: #fff; border-radius: 16px; padding: 14px 16px; display: grid; gap: 9px; }
+    .br { display: grid; grid-template-columns: 5.5em 1fr 2em; align-items: center; gap: 8px; font-size: 15px; }
+    .br .tr { height: 12px; background: var(--soft); border-radius: 99px; overflow: hidden; }
+    .br .tr i { display: block; height: 100%; background: #a5b4fc; border-radius: 99px; }
+    .br.top .tr i { background: var(--main); } .br b { text-align: right; } .br.top { font-weight: 700; }
     .err { color: #dc2626; font-size: 14px; margin-top: 10px; text-align: center; }
     [hidden] { display: none !important; }
   </style>
@@ -54,7 +63,7 @@
 
 <script>
   // 제출 후 본인에게 칸별 점수를 보여줄지 (false = "제출 완료"만 표시)
-  const SHOW_RESULT = false;
+  const SHOW_RESULT = true;
   const GROUPS = ["교역", "자문", "장년", "부녀", "청년"];
 
   const S = window.SURVEY, N = S.questions.length;
@@ -141,7 +150,9 @@
   async function submit() {
     const btn = app.querySelector("#submit");
     btn.disabled = true; btn.textContent = "보내는 중…";
-    const payload = { submittedAt: new Date().toISOString(), ...st.info, answers: st.answers.slice(0, N), scores: scores() };
+    const sc0 = scores(), an = analyze(sc0);
+    const payload = { submittedAt: new Date().toISOString(), ...st.info, answers: st.answers.slice(0, N), scores: sc0,
+      result: an.top.map(label).join(" / "), wing: an.top.map((t) => t.wings.map(label).join(", ")).join(" / ") };
     try {
       await window.saveResult(payload);
       const sc = payload.scores;
@@ -153,12 +164,52 @@
     }
   }
 
+  // 칸별 점수(9~45) → 순위, 나의 유형(최고점, 동점이면 모두), 날개, 힘의 중심, 분열·통합
+  function analyze(sc) {
+    const T = window.TYPES, vals = Object.values(sc);
+    const list = T.map((t, n) => ({ ...t, score: vals[n] }));
+    list.forEach((t) => (t.rank = 1 + list.filter((o) => o.score > t.score).length));
+    const byType = {}; list.forEach((t) => (byType[t.type] = t));
+    const top = list.filter((t) => t.rank === 1).sort((a, b) => a.type - b.type).map((t) => {
+      const nb = [t.type === 1 ? 9 : t.type - 1, t.type === 9 ? 1 : t.type + 1].map((k) => byType[k]);
+      const mx = Math.max(nb[0].score, nb[1].score);
+      const [dis, int] = window.ARROWS[t.type];
+      return { ...t, wings: nb.filter((w) => w.score === mx), dis: byType[dis], int: byType[int] };
+    });
+    return { list, top };
+  }
+  const label = (t) => `${t.animal}(${t.type}유형 ${t.name})`;
+
   function doneScreen(sc) {
     const i = st.info;
+    let res = "";
+    if (SHOW_RESULT && sc) {
+      const { list, top } = analyze(sc);
+      res = `
+        <h2 class="rh">나의 유형${top.length > 1 ? ` <small>(${top.length}개 동점)</small>` : ""}</h2>
+        ${top.map((t) => `
+          <div class="card">
+            <div class="big">${t.emoji}</div>
+            <div class="nm">${esc(t.animal)} <small>${t.type}유형 · ${esc(t.name)}</small></div>
+            <p class="ds">${esc(t.desc)}</p>
+            <dl>
+              <dt>힘의 중심</dt><dd>${esc(t.center)} 중심</dd>
+              <dt>날개</dt><dd>${t.wings.map((w) => esc(w.emoji + " " + w.animal) + ` (${w.type}유형)`).join(", ")}</dd>
+              <dt>힘들 때(분열)</dt><dd>${esc(t.dis.emoji + " " + t.dis.animal)}처럼 (${t.dis.type}유형)</dd>
+              <dt>성장할 때(통합)</dt><dd>${esc(t.int.emoji + " " + t.int.animal)}처럼 (${t.int.type}유형)</dd>
+            </dl>
+          </div>`).join("")}
+        <h2 class="rh">칸별 점수</h2>
+        <div class="bars">${list.slice().sort((a, b) => b.score - a.score || a.type - b.type).map((t) => `
+          <div class="br${t.rank === 1 ? " top" : ""}"><span class="lb">${t.emoji} ${esc(t.animal)}</span>
+          <span class="tr"><i style="width:${((t.score - 9) / 36) * 100}%"></i></span><b>${t.score}</b></div>`).join("")}</div>
+        <p class="sub" style="margin-top:10px;word-break:keep-all">점수는 9~45점이에요. 가장 높은 동물이 나의 유형입니다.</p>`;
+    }
     app.innerHTML = `
-      <div class="done"><div class="em">🙏</div><h1>제출 완료</h1><p class="sub">설문에 참여해 주셔서 감사합니다.</p></div>
+      <div class="done"${res ? ' style="margin-top:4vh"' : ""}><div class="em">🙏</div><h1>제출 완료</h1><p class="sub">설문에 참여해 주셔서 감사합니다.</p></div>
       <div class="who">${esc(i.group)} · ${esc(i.dept)}부 · ${esc(i.region)}지역 · ${esc(i.name)}</div>
-      ${SHOW_RESULT ? `<table class="score"><tr>${S.columns.map((c) => `<td>${c}</td>`).join("")}</tr><tr>${Object.values(sc).map((v) => `<td>${v}</td>`).join("")}</tr></table>` : ""}`;
+      ${res}`;
+    window.scrollTo(0, 0);
   }
 
   infoScreen();
