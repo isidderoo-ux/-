@@ -58,6 +58,11 @@ function doPost(e) {
   }
 }
 
+// 브라우저로 웹 앱 주소(…/exec)를 열면 배포 상태를 보여줌 (배포 확인용)
+function doGet() {
+  return json({ ok: true, app: "survey", version: 3, groups: GROUPS });
+}
+
 function getSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(SHEET_NAME);
