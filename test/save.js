@@ -6,7 +6,7 @@
 // { submittedAt, group, dept, region, name,
 //   answers: [81개 숫자 1~5], scores: {천,국,가1,는,길,함,께,가2,자 칸별 합계} }
 
-window.SAVE_URL = "";
+window.SAVE_URL = "https://script.google.com/macros/s/AKfycby50fpv10qoNlG3Ie-G39-6W3-716-lrApu8AkU9qkskBbSmd1xTq9nLVz-4h4hoQ/exec";
 
 window.saveResult = async function (payload) {
   if (!window.SAVE_URL) {
