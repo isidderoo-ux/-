@@ -7,8 +7,9 @@
   <meta name="theme-color" content="#e8457c" />
   <title>구역(부서) 설문지</title>
   <link rel="icon" type="image/png" href="../favicon.png" />
-  <script src="questions.js?v=20261211f"></script>
-  <script src="save.js?v=20261211f"></script>
+  <script src="questions.js?v=20261211g"></script>
+  <script src="details.js?v=20261211g"></script>
+  <script src="save.js?v=20261211g"></script>
   <style>
     /* 핑크 테마: 색은 여기 변수만 바꾸면 전체가 바뀝니다 */
     :root { --main: #e8457c; --deep: #c22d63; --soft: #ffe4ee; --soft2: #fff0f5; --bg: #fff7fa; --line: #f7d4e1; --text: #3a1d2a; --sub: #8c6676; }
@@ -61,6 +62,18 @@
     .card .ds { margin: 10px 0 16px; line-height: 1.6; word-break: keep-all; }
     .card dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 12px; margin: 0; text-align: left; font-size: 15px; background: #fff; border-radius: 16px; padding: 14px; }
     .card dt { color: var(--sub); } .card dd { margin: 0; font-weight: 600; }
+    .dt { margin-top: 16px; text-align: left; }
+    .dth { font-weight: 800; color: var(--deep); font-size: 15px; margin: 0 0 8px 2px; }
+    .dt details { background: #fff; border: 1.5px solid var(--line); border-radius: 14px; margin-bottom: 8px; overflow: hidden; }
+    .dt summary { list-style: none; cursor: pointer; padding: 13px 40px 13px 14px; font-weight: 700; font-size: 15px; position: relative; }
+    .dt summary::-webkit-details-marker { display: none; }
+    .dt summary::after { content: "+"; position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--main); font-size: 20px; font-weight: 700; }
+    .dt details[open] summary::after { content: "−"; }
+    .dt details[open] summary { background: var(--soft2); }
+    .dt ul { margin: 0; padding: 10px 14px 12px 30px; font-size: 15px; line-height: 1.6; word-break: keep-all; }
+    .dt li { margin: 4px 0; }
+    .dt .warn summary { color: #d6336c; }
+    .dt .good summary { color: #2b7bb9; }
     .bars { background: #fff; border-radius: 20px; padding: 16px; display: grid; gap: 10px; }
     .br { display: grid; grid-template-columns: 5.5em 1fr 2em; align-items: center; gap: 8px; font-size: 15px; }
     .br .tr { height: 12px; background: var(--soft); border-radius: 99px; overflow: hidden; }
@@ -216,6 +229,21 @@
     });
     return { list, top };
   }
+  // 결과지 해설 (details.js). 접었다 펼 수 있게 항목별로 보여 줌
+  const DT = (t) => (window.DETAILS || {})[t.type] || { title: t.name, sub: "" };
+  function detailHtml(t) {
+    const d = (window.DETAILS || {})[t.type];
+    if (!d) return "";
+    const li = (a) => `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    const sec = [
+      ["기본 성향", d.basic], ["성향 형성의 원인", d.cause], ["임원일 때", d.leader], ["회원일 때", d.member],
+      ["신앙적인 면", d.faith], ["안 좋은 상태로 갈 때 징조", d.warn, "warn"], ["조언", d.advice],
+      [`건강한 ${d.title}이 되려면`, d.healthy, "good"],
+    ];
+    return `<div class="dt"><div class="dth">결과지 해설</div>` +
+      sec.map(([k, a, c], n) => `<details${n === 0 ? " open" : ""} class="${c || ""}"><summary>${esc(k)}</summary>${li(a)}</details>`).join("") +
+      `</div>`;
+  }
   const label = (t) => `${t.animal}(${t.type}유형 ${t.name})`;
 
   function doneScreen(sc, past) {
@@ -228,7 +256,7 @@
         ${top.map((t) => `
           <div class="card">
             <div class="big">${t.emoji}</div>
-            <div class="nm">${esc(t.animal)} <small>${t.type}유형 · ${esc(t.name)}</small></div>
+            <div class="nm">${esc(t.animal)} <small>${t.type}번 성향 “${esc(DT(t).title)}” · ${esc(DT(t).sub)}</small></div>
             <p class="ds">${esc(t.desc)}</p>
             <dl>
               <dt>힘의 중심</dt><dd>${esc(t.center)} 중심</dd>
@@ -236,6 +264,7 @@
               <dt>힘들 때(분열)</dt><dd>${esc(t.dis.emoji + " " + t.dis.animal)}처럼 (${t.dis.type}유형)</dd>
               <dt>성장할 때(통합)</dt><dd>${esc(t.int.emoji + " " + t.int.animal)}처럼 (${t.int.type}유형)</dd>
             </dl>
+            ${detailHtml(t)}
           </div>`).join("")}
         <h2 class="rh">칸별 점수</h2>
         <div class="bars">${list.slice().sort((a, b) => b.score - a.score || a.type - b.type).map((t) => `
