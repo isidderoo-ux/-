@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#4f46e5" />
   <title>구역(부서) 설문지</title>
   <link rel="icon" type="image/png" href="../favicon.png" />
-  <script src="questions.js?v=20261211d"></script>
-  <script src="save.js?v=20261211d"></script>
+  <script src="questions.js?v=20261211e"></script>
+  <script src="save.js?v=20261211e"></script>
   <style>
     :root { --main: #4f46e5; --soft: #eef2ff; --line: #e2e8f0; --text: #1e293b; --sub: #64748b; }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -164,7 +164,13 @@
       doneScreen(sc);
     } catch (e) {
       btn.disabled = false; btn.textContent = "다시 제출하기";
-      btn.insertAdjacentHTML("afterend", `<div class="err">제출하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.</div>`);
+      // 오류 문구는 한 줄만, 원인을 괄호로 함께 표시 (관리자가 원인을 알 수 있도록)
+      const why = /invalid/.test(e.message) ? "저장 서버가 입력을 거부함: Apps Script가 최신 코드인지 확인"
+        : /Failed to fetch|Load failed|NetworkError/i.test(e.message) ? "저장 서버에 연결 못 함: 인터넷 또는 Apps Script 배포 권한(모든 사용자) 확인"
+        : e.message;
+      let el = app.querySelector(".err");
+      if (!el) { el = document.createElement("div"); el.className = "err"; btn.after(el); }
+      el.textContent = "제출하지 못했어요. 잠시 뒤 다시 눌러 주세요. (" + why + ")";
     }
   }
 
