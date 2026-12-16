@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>사연 결과 발표</title>
   <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
-  <script src="data.js?v=20261216c"></script>
+  <script src="data.js?v=20261216d"></script>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #111827; font-family: "Jua", system-ui, sans-serif; color: #fff; }
     canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -46,6 +46,22 @@
     .admin input { width: 90px; font-size: 16px; padding: 6px 8px; border-radius: 8px; border: 0; text-align: center; }
     .admin button { border: 0; border-radius: 8px; padding: 7px 12px; font-size: 14px; font-family: system-ui, sans-serif; }
     .live { font-family: "Jua", sans-serif; font-size: 22px; }
+
+    /* ---------- 사연 수정 ---------- */
+    #edit { background: rgba(0,0,0,.75); z-index: 30; align-items: flex-start; overflow-y: auto; padding: 3vh 0; box-sizing: border-box; }
+    .editbox { max-height: 94vh; overflow-y: auto; }
+    .editbox { background: #fff; color: #111827; border-radius: 20px; padding: 22px; width: min(860px, 94vw); margin: 0 auto; padding-bottom: 0; text-align: left;
+      font-family: system-ui, sans-serif; }
+    .editbox h3 { font-family: "Jua", sans-serif; font-weight: 400; font-size: 28px; margin: 0 0 4px; text-align: center; }
+    .editbox .hint { font-size: 13px; color: #6b7280; text-align: center; margin: 0 0 14px; }
+    .erow { display: grid; grid-template-columns: 44px 1fr 2fr; gap: 8px; padding: 12px 0; border-top: 1px solid #e5e7eb; }
+    .erow .no { width: 36px; height: 36px; border-radius: 50%; color: #fff; display: grid; place-items: center; font-family: "Jua", sans-serif; font-size: 20px; }
+    .erow input, .erow textarea { width: 100%; box-sizing: border-box; border: 1px solid #d1d5db; border-radius: 8px; padding: 8px 10px; font-size: 15px; font-family: inherit; }
+    .erow textarea { grid-column: 2 / 4; min-height: 84px; resize: vertical; line-height: 1.5; }
+    .ebtns { position: sticky; bottom: 0; background: #fff; padding: 14px 0 6px; box-shadow: 0 -8px 12px -8px rgba(0,0,0,.15); text-align: center; border-top: 1px solid #e5e7eb; }
+    .ebtns button { border: 0; border-radius: 999px; padding: 12px 28px; font-size: 18px; margin: 0 4px; background: #e5e7eb; font-family: "Jua", sans-serif; }
+    .ebtns button.ok { background: #f97316; color: #fff; }
+    .ebtns button:disabled { opacity: .5; }
 
     /* ---------- 사진 자르기 ---------- */
     #crop { background: rgba(0,0,0,.75); z-index: 30; }
@@ -106,7 +122,17 @@
         <span class="live" id="live">참여 – 명</span>
         <span id="state"></span>
         <button id="reopen">투표 다시 열기</button>
+        <button id="editBtn">✏️ 사연 수정</button>
       </div>
+    </div>
+  </div>
+
+  <div class="screen" id="edit">
+    <div class="editbox">
+      <h3>✏️ 사연 수정</h3>
+      <p class="hint">저장하면 구글 시트 "사연" 탭에 기록되고, 투표 화면은 새로 열 때마다 최신 사연을 보여줘요. (이미 열어둔 폰은 새로고침 필요)</p>
+      <div id="editRows"></div>
+      <div class="ebtns"><button id="editCancel">취소</button><button class="ok" id="editSave">저장</button></div>
     </div>
   </div>
 
@@ -341,6 +367,63 @@ $("reopen").onclick = async () => {
     pollStats();
   } catch (e) { alert("서버 연결 실패"); }
 };
+// ---------- 사연 수정 (관리자 번호 필요) ----------
+function cacheStories() {
+  try { localStorage.setItem("vote.stories", JSON.stringify(STORIES.map(({ id, name, title, text }) => ({ id, name, title, text })))); } catch (e) {}
+}
+$("editBtn").onclick = () => {
+  if (!VOTE_URL) return alert("data.js 의 VOTE_URL 이 비어 있어요.");
+  if (!$("pin").value.trim()) { $("pin").focus(); return alert("먼저 관리자 번호를 입력해 주세요."); }
+  $("editRows").innerHTML = STORIES.map((s) => `
+    <div class="erow" data-id="${s.id}">
+      <div class="no" style="background:${s.color}">${s.id}</div>
+      <input class="e-name" maxlength="20" placeholder="이름 (캐릭터 이름표)" value="${esc(s.name)}" />
+      <input class="e-title" maxlength="40" placeholder="사연 제목" value="${esc(s.title)}" />
+      <div></div><textarea class="e-text" maxlength="1500" placeholder="사연 내용 (투표 화면에 보여요)">${esc(s.text)}</textarea>
+    </div>`).join("");
+  $("edit").classList.add("show");
+  $("edit").scrollTop = 0;
+};
+$("editCancel").onclick = () => $("edit").classList.remove("show");
+$("editSave").onclick = async () => {
+  const stories = [...document.querySelectorAll("#editRows .erow")].map((r) => ({
+    id: Number(r.dataset.id),
+    name: r.querySelector(".e-name").value.trim(),
+    title: r.querySelector(".e-title").value.trim(),
+    text: r.querySelector(".e-text").value.trim(),
+  }));
+  const empty = stories.find((s) => !s.name || !s.title);
+  if (empty) return alert(`${empty.id}번 사연의 이름과 제목을 채워주세요.`);
+  const btn = $("editSave");
+  btn.disabled = true; btn.textContent = "저장 중…";
+  try {
+    const out = await voteApi({ action: "saveStories", pin: $("pin").value.trim(), stories });
+    if (!out.ok) {
+      alert(out.error === "pin" ? "관리자 번호가 틀려요"
+        : out.error === "unknown" ? "Apps Script 가 예전 버전이에요. 새 코드를 붙여넣고 [배포 관리 > 수정 > 새 버전]으로 다시 배포해 주세요."
+        : "저장 실패: " + out.error);
+      return;
+    }
+    applyStories(out.stories || stories);
+    cacheStories();
+    renderSlots();
+    $("edit").classList.remove("show");
+    alert("저장했어요! 투표 화면을 새로 여는 사람부터 바뀐 사연이 보여요.");
+  } catch (e) {
+    alert("서버 연결 실패. 잠시 후 다시 시도해 주세요.");
+  } finally {
+    btn.disabled = false; btn.textContent = "저장";
+  }
+};
+// 시작할 때 서버에 저장된 최신 사연 불러오기
+async function loadStories() {
+  if (!VOTE_URL) return;
+  try {
+    const st = await voteApi({ action: "status" });
+    if (st.ok && st.stories && applyStories(st.stories)) { cacheStories(); renderSlots(); }
+  } catch (e) {}
+}
+
 $("fsBtn").onclick = () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); };
 
 // =====================================================================
@@ -575,6 +658,7 @@ function renderModes() {
   await Promise.all([document.fonts.load("40px Jua").catch(() => {}), ...STORIES.map((_, i) => buildFace(i))]);
   renderSlots();
   pollStats();
+  loadStories();
   drawIdle();
 })();
 </script>
