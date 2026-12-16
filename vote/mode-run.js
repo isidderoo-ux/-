@@ -264,5 +264,5 @@ function frame(dt) {
 }
 
 
-MODES.run = { label: "🏃 달리기", desc: "엎치락뒤치락 20초 레이스", start, frame };
+MODES.run = { label: "🏃 2D 달리기", desc: "가벼운 버전 (느린 컴퓨터용)", start, frame };
 })();
