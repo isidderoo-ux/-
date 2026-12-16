@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>사연 투표 QR</title>
+  <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="data.js?v=20261216c"></script>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body { font-family: "Jua", system-ui, sans-serif; color: #fff; background: radial-gradient(circle at 30% 20%, #fb923c, #db2777 60%, #7c3aed);
+      display: flex; align-items: center; justify-content: center; gap: 6vw; padding: 3vw; box-sizing: border-box; }
+    .qrbox { background: #fff; padding: 2.2vw; border-radius: 2.5vw; box-shadow: 0 2vw 5vw rgba(0,0,0,.3); }
+    #qr { width: min(38vw, 74vh); height: min(38vw, 74vh); }
+    #qr img, #qr canvas { width: 100% !important; height: 100% !important; display: block; }
+    .side { max-width: 46vw; }
+    h1 { font-weight: 400; font-size: 5.2vw; line-height: 1.15; margin: 0; word-break: keep-all; text-shadow: 0 .4vw 1vw rgba(0,0,0,.25); }
+    .sub { font-size: 2vw; margin: 1.5vw 0 3vw; opacity: .95; word-break: keep-all; }
+    .count { display: inline-flex; align-items: baseline; gap: 1vw; background: rgba(255,255,255,.18); border-radius: 2vw; padding: 1.2vw 2.4vw; }
+    .count .n { font-size: 7vw; line-height: 1; transition: transform .2s; }
+    .count .n.bump { transform: scale(1.18); }
+    .count .l { font-size: 2.2vw; }
+    .runners { margin-top: 3vw; display: flex; gap: 1vw; flex-wrap: wrap; }
+    .runners span { width: 4.2vw; height: 4.2vw; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 2.3vw;
+      box-shadow: 0 0 0 .3vw rgba(255,255,255,.7); animation: hop 1s ease-in-out infinite; }
+    @keyframes hop { 50% { transform: translateY(-.8vw); } }
+    .closed { display: none; font-size: 2.4vw; margin-top: 2vw; background: #111827; padding: .8vw 1.6vw; border-radius: 1vw; }
+    a.go { position: fixed; right: 1.2vw; bottom: 1vw; color: rgba(255,255,255,.55); font-size: 1.3vw; text-decoration: none; font-family: system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <div class="qrbox"><div id="qr"></div></div>
+  <div class="side">
+    <h1 id="title"></h1>
+    <div class="sub">📱 카메라로 QR을 찍고 투표해 주세요!</div>
+    <div class="count"><span class="n" id="n">0</span><span class="l">명 참여 중</span></div>
+    <div class="closed" id="closed">⏰ 투표 마감!</div>
+    <div class="runners" id="runners"></div>
+  </div>
+  <a class="go" href="race.html">결과 레이스 화면 →</a>
+<script>
+  document.getElementById("title").textContent = EVENT_TITLE;
+  new QRCode(document.getElementById("qr"), { text: VOTE_PAGE_URL, width: 800, height: 800, correctLevel: QRCode.CorrectLevel.M });
+  STORIES.forEach((s, i) => {
+    const el = document.createElement("span");
+    el.style.background = s.color; el.style.animationDelay = (i * 0.12) + "s"; el.textContent = s.id;
+    document.getElementById("runners").appendChild(el);
+  });
+  let last = 0;
+  async function load() {
+    if (!VOTE_URL) return;
+    try {
+      const out = await voteApi({ action: "stats" });
+      if (!out.ok) return;
+      const n = document.getElementById("n");
+      if (out.total !== last) { n.classList.add("bump"); setTimeout(() => n.classList.remove("bump"), 200); }
+      last = out.total;
+      n.textContent = out.total.toLocaleString("ko-KR");
+      document.getElementById("closed").style.display = out.open ? "none" : "inline-block";
+    } catch (e) {}
+  }
+  load();
+  setInterval(load, 4000);
+</script>
+</body>
+</html>
