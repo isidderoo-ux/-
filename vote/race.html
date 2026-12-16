@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>사연 레이스</title>
+  <title>사연 결과 발표</title>
   <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
   <script src="data.js?v=20261216c"></script>
   <style>
@@ -35,6 +35,12 @@
       box-shadow: 0 6px 0 #ca8a04, 0 10px 24px rgba(0,0,0,.3); }
     .ctrl .main:active { transform: translateY(4px); box-shadow: 0 2px 0 #ca8a04; }
     .ctrl .sub { border: 2px solid rgba(255,255,255,.7); background: transparent; color: #fff; border-radius: 999px; padding: 12px 22px; font-size: 18px; }
+    .modes { margin-top: 3vh; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .modes button { border: 3px solid rgba(255,255,255,.5); background: rgba(0,0,0,.2); color: #fff; border-radius: 18px; padding: 12px 22px;
+      font-size: clamp(18px, 1.7vw, 26px); min-width: 180px; }
+    .modes button small { display: block; font-family: system-ui, sans-serif; font-size: 13px; opacity: .85; margin-top: 4px; }
+    .modes button.on { background: #fff; color: #9d174d; border-color: #fde047; box-shadow: 0 0 0 4px #fde047; }
+    .ctrl { margin-top: 2.2vh !important; }
     .admin { margin-top: 2.5vh; display: inline-flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: center; background: rgba(0,0,0,.25);
       border-radius: 16px; padding: 12px 18px; font-family: system-ui, sans-serif; font-size: 15px; }
     .admin input { width: 90px; font-size: 16px; padding: 6px 8px; border-radius: 8px; border: 0; text-align: center; }
@@ -84,13 +90,14 @@
 
   <div class="screen show" id="setup">
     <div class="wrap">
-      <h1>🏁 사연 레이스</h1>
-      <div class="info">사진을 눌러 얼굴을 넣어주세요 · 투표 결과대로 20초 레이스가 펼쳐집니다</div>
+      <h1>🏆 사연 결과 발표</h1>
+      <div class="info">사진을 눌러 얼굴을 넣어주세요 · 발표 방식을 고른 뒤 시작!</div>
       <div class="faces" id="faces"></div>
       <p class="note">※ 사진은 이 컴퓨터의 이 브라우저에만 저장돼요 (인터넷에 올라가지 않음). 결과를 띄울 컴퓨터에서 미리 넣어두세요.</p>
+      <div class="modes" id="modes"></div>
       <div class="ctrl">
-        <button class="main" id="startReal">🏁 투표 마감하고 레이스 시작!</button>
-        <button class="sub" id="startDemo">🧪 연습 레이스 (가짜 결과)</button>
+        <button class="main" id="startReal">🏁 투표 마감하고 결과 발표!</button>
+        <button class="sub" id="startDemo">🧪 연습 (가짜 결과)</button>
         <button class="sub" id="fsBtn">⛶ 전체 화면</button>
         <button class="sub" id="soundBtn"></button>
       </div>
@@ -390,274 +397,84 @@ function scorePlan(plan, winners) {
 }
 
 // =====================================================================
-//  그리기
+//  공통: 모드 실행 (모드 파일이 MODES 에 등록) + 그리기 도구
 // =====================================================================
-const TRACK_TOP = 205, LANE_H = 122, START_X = 200, FINISH_X = 1760;
-const laneY = (i) => TRACK_TOP + LANE_H * i + LANE_H * 0.9; // 발 위치
-const posX = (p) => START_X + (FINISH_X - START_X) * p;
-
-function drawTrack(t) {
-  // 하늘/관중석
-  const sky = ctx.createLinearGradient(0, 0, 0, TRACK_TOP);
-  sky.addColorStop(0, "#1e3a8a"); sky.addColorStop(1, "#3b82f6");
-  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, TRACK_TOP);
-  // 트랙
-  for (let i = 0; i < N; i++) {
-    ctx.fillStyle = i % 2 ? "#c2410c" : "#d9480f";
-    ctx.fillRect(0, TRACK_TOP + LANE_H * i, W, LANE_H);
-  }
-  ctx.fillStyle = "#15803d"; ctx.fillRect(0, TRACK_TOP + LANE_H * N, W, H - TRACK_TOP - LANE_H * N);
-  ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 4;
-  for (let i = 0; i <= N; i++) { const y = TRACK_TOP + LANE_H * i; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-  // 거리 표시
-  ctx.save(); ctx.globalAlpha = .18; ctx.lineWidth = 3; ctx.setLineDash([14, 14]);
-  for (let q = 1; q < 4; q++) { const x = posX(q / 4); ctx.beginPath(); ctx.moveTo(x, TRACK_TOP); ctx.lineTo(x, TRACK_TOP + LANE_H * N); ctx.stroke(); }
-  ctx.restore();
-  // 출발선
-  ctx.fillStyle = "#fff"; ctx.fillRect(START_X - 4, TRACK_TOP, 8, LANE_H * N);
-  // 결승선 (체크무늬)
-  const sq = 15;
-  for (let y = TRACK_TOP, r = 0; y < TRACK_TOP + LANE_H * N; y += sq, r++)
-    for (let c = 0; c < 3; c++) { ctx.fillStyle = (r + c) % 2 ? "#111" : "#fff"; ctx.fillRect(FINISH_X - 22 + c * sq, y, sq, sq); }
-  // 레인 번호
-  for (let i = 0; i < N; i++) {
-    const y = TRACK_TOP + LANE_H * i + LANE_H / 2;
-    ctx.fillStyle = STORIES[i].color; ctx.beginPath(); ctx.arc(46, y, 30, 0, 7); ctx.fill();
-    ctx.strokeStyle = "#fff"; ctx.lineWidth = 4; ctx.stroke();
-    ctx.fillStyle = "#fff"; ctx.font = "36px Jua"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText(STORIES[i].id, 46, y + 2);
-  }
+function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+// 테두리 있는 큰 글씨
+function bigText(g, text, x, y, size, color, stroke = 16) {
+  g.save(); g.font = size + "px Jua"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.lineJoin = "round"; g.lineWidth = stroke; g.strokeStyle = "#111827"; g.strokeText(text, x, y);
+  g.fillStyle = color; g.fillText(text, x, y); g.restore();
 }
-
-function drawRunner(i, x, foot, phase, run, rankTxt, glow) {
-  const s = STORIES[i];
-  const bob = run ? -Math.abs(Math.sin(phase)) * 7 : 0;
-  const lean = run ? 0.22 : 0;
-  const hipX = x, hipY = foot - 40 + bob;
-  const shX = hipX + Math.sin(lean) * 30, shY = hipY - Math.cos(lean) * 30;
+// 동그란 얼굴
+function drawFace(g, i, x, y, r, ring = 5, glow = false) {
+  if (glow) { g.save(); g.shadowColor = "#fde047"; g.shadowBlur = r; }
+  g.fillStyle = STORIES[i].color; g.beginPath(); g.arc(x, y, r + ring, 0, 7); g.fill();
+  if (glow) g.restore();
+  g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.clip(); g.drawImage(faces[i], x - r, y - r, r * 2, r * 2); g.restore();
+}
+// 졸라맨 (발 위치 기준). o: { phase, run, lean, arms(0 내림~1 만세), kick, rot, glow, s(크기) }
+function drawFigure(g, i, x, foot, o = {}) {
+  const s = o.s || 1, ph = o.phase || 0, run = !!o.run;
+  g.save(); g.translate(x, foot); g.scale(s, s);
+  if (o.rot) { g.translate(0, -60); g.rotate(o.rot); g.translate(0, 60); }
+  const bob = run ? -Math.abs(Math.sin(ph)) * 6 : 0, lean = o.lean || 0;
+  const hipX = 0, hipY = -40 + bob;
+  const shX = Math.sin(lean) * 30, shY = hipY - Math.cos(lean) * 30;
   const headR = 31, hx = shX + Math.sin(lean) * (headR + 4), hy = shY - Math.cos(lean) * (headR + 4);
-
-  // 그림자
-  ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.beginPath(); ctx.ellipse(x, foot + 2, 34, 7, 0, 0, 7); ctx.fill();
-  ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#111827"; ctx.lineWidth = 7;
+  if (!o.noShadow) { g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.ellipse(0, 2, 30, 6, 0, 0, 7); g.fill(); }
+  g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#111827"; g.lineWidth = 7;
   const limb = (ax, ay, a1, l1, a2, l2) => {
     const kx = ax + Math.sin(a1) * l1, ky = ay + Math.cos(a1) * l1;
-    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(kx, ky); ctx.lineTo(kx + Math.sin(a2) * l2, ky + Math.cos(a2) * l2); ctx.stroke();
+    g.beginPath(); g.moveTo(ax, ay); g.lineTo(kx, ky); g.lineTo(kx + Math.sin(a2) * l2, ky + Math.cos(a2) * l2); g.stroke();
   };
-  const sw = run ? Math.sin(phase) : 0;
-  // 다리 (허벅지 각도, 무릎은 뒤로 접힘)
+  const sw = run ? Math.sin(ph) : 0, kick = o.kick || 0;
   for (const d of [1, -1]) {
-    const th = sw * 0.85 * d;
-    const knee = run ? 0.25 + 0.95 * Math.max(0, Math.cos(phase + (d > 0 ? 0 : Math.PI))) : 0;
+    const th = sw * 0.85 * d + (kick ? Math.sin(ph * 2 + d) * kick : 0.12 * d * (run ? 0 : 1));
+    const knee = run ? 0.25 + 0.95 * Math.max(0, Math.cos(ph + (d > 0 ? 0 : Math.PI))) : kick * 0.8;
     limb(hipX, hipY, th, 21, th - knee, 21);
   }
-  // 몸통 (사연 색 티셔츠)
-  ctx.strokeStyle = s.color; ctx.lineWidth = 13;
-  ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(shX, shY); ctx.stroke();
-  ctx.strokeStyle = "#111827"; ctx.lineWidth = 7;
-  // 팔 (다리와 반대로)
+  g.strokeStyle = STORIES[i].color; g.lineWidth = 13;
+  g.beginPath(); g.moveTo(hipX, hipY); g.lineTo(shX, shY); g.stroke();
+  g.strokeStyle = "#111827"; g.lineWidth = 7;
+  const arms = o.arms || 0;
   for (const d of [1, -1]) {
-    const th = -sw * 1.0 * d + (run ? 0.1 : 0);
-    limb(shX, shY + 4, th, 18, th + (run ? 1.5 : 0.2), 16);
+    const base = run ? -sw * d + 0.1 : 0.35 * d;
+    const up = d * (Math.PI - 0.5) + (kick ? Math.sin(ph * 3 + d) * 0.6 : 0);
+    const th = base * (1 - arms) + up * arms;
+    const bend = (run ? 1.5 : 0.25 * d) * (1 - arms);
+    limb(shX, shY + 4, th, 18, th + bend, 16);
   }
-  // 머리 = 얼굴 사진
-  if (glow) { ctx.save(); ctx.shadowColor = "#fde047"; ctx.shadowBlur = 30; }
-  ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(hx, hy, headR + 5, 0, 7); ctx.fill();
-  if (glow) ctx.restore();
-  ctx.save(); ctx.beginPath(); ctx.arc(hx, hy, headR, 0, 7); ctx.clip();
-  ctx.drawImage(faces[i], hx - headR, hy - headR, headR * 2, headR * 2); ctx.restore();
-
-  // 순위·이름표 (뒤쪽에)
-  if (rankTxt) {
-    ctx.font = "26px Jua"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
-    const label = `${rankTxt}  ${s.name}`;
-    const w = Math.min(ctx.measureText(label).width, 230) + 24;
-    const lx = Math.max(84, hx - headR - 12 - w), ly = hy - 2;
-    ctx.fillStyle = "rgba(17,24,39,.78)"; roundRect(ctx, lx, ly - 19, w, 38, 19); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.fillText(label, lx + 12, ly + 2, 230);
-  }
-}
-function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
-
-// 상단: 실시간 순위 띠 (자리 바뀜이 부드럽게 보이도록)
-const slots = STORIES.map((_, i) => i);
-function drawHUD(st) {
-  ctx.textBaseline = "middle";
-  ctx.font = "44px Jua"; ctx.textAlign = "left"; ctx.fillStyle = "#fff";
-  ctx.fillText("🏁 사연 레이스", 30, 44);
-  // 남은 시간
-  const left = Math.max(0, RACE_SECONDS - st.t);
-  ctx.textAlign = "right"; ctx.font = "44px Jua";
-  ctx.fillStyle = left < 4 && st.phase === "race" ? (Math.floor(st.t * 4) % 2 ? "#fde047" : "#f87171") : "#fff";
-  ctx.fillText(st.phase === "race" ? left.toFixed(1) + "초" : st.phase === "count" ? "준비" : "결승!", W - 30, 44);
-  // 진행 막대
-  ctx.fillStyle = "rgba(255,255,255,.25)"; roundRect(ctx, 330, 34, 1260, 18, 9); ctx.fill();
-  const pr = Math.min(1, st.t / RACE_SECONDS);
-  const lead = st.order[0];
-  ctx.fillStyle = STORIES[lead].color; roundRect(ctx, 330, 34, Math.max(18, 1260 * pr), 18, 9); ctx.fill();
-
-  // 순위 띠
-  const x0 = 330, gap = 180, y = 135;
-  ctx.font = "24px Jua"; ctx.textAlign = "center";
-  for (let i = 0; i < N; i++) {
-    const target = st.order.indexOf(i);
-    slots[i] += (target - slots[i]) * Math.min(1, st.dt * 7);
-    const x = x0 + slots[i] * gap + 30;
-    const r = target === 0 ? 38 : 30;
-    ctx.fillStyle = STORIES[i].color; ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.fill();
-    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip(); ctx.drawImage(faces[i], x - r, y - r, r * 2, r * 2); ctx.restore();
-    ctx.fillStyle = "#fde047"; ctx.font = "28px Jua"; ctx.fillText(target + 1 + "위", x + 62, y - 14);
-    ctx.fillStyle = "#fff"; ctx.font = "20px Jua"; ctx.fillText(STORIES[i].name, x + 62, y + 18, 90);
-  }
-  ctx.font = "30px Jua"; ctx.textAlign = "left"; ctx.fillStyle = "#fde047"; ctx.fillText("실시간", 200, y - 16);
-  ctx.fillText("순위", 200, y + 20);
+  drawFace(g, i, hx, hy, headR, 5, o.glow);
+  g.restore();
+  return { hx: x + hx * s, hy: foot + hy * s, r: headR * s };
 }
 
-// =====================================================================
-//  레이스 진행
-// =====================================================================
-let st = null, raf = 0;
-const dust = [];
+const MODES = {};
+let modeKey = localStorage.getItem("vote.mode") || "survival";
+let st = null, raf = 0, last = 0;
 
-function startRace(votes) {
+function startShow(votes) {
   cancelAnimationFrame(raf);
   hideResult();
   $("setup").classList.remove("show");
-  const plan = makePlan(votes);
   const final = STORIES.map((_, i) => i).sort((a, b) => votes[b] - votes[a]);
-  st = {
-    plan, votes, final, phase: "count", t: -3.2, dt: 0, last: performance.now(),
-    p: STORIES.map(() => 0), order: STORIES.map((_, i) => i), leader: -1, lastSwap: -9, banner: null,
-    beatT: 0, countShown: 4, frozen: 0, after: 0, flash: 0, doneAt: null,
-  };
-  STORIES.forEach((_, i) => (slots[i] = i));
-  dust.length = 0;
-  raf = requestAnimationFrame(frame);
+  const mode = MODES[modeKey] || MODES.run;
+  st = mode.start(votes, final);
+  st.votes = votes; st.final = final; st.mode = mode; st.doneAt = null;
+  last = performance.now();
+  raf = requestAnimationFrame(loop);
 }
-
-function frame(now) {
-  const dt = Math.min(0.05, (now - st.last) / 1000); st.last = now; st.dt = dt;
-  const T = RACE_SECONDS;
-
-  if (st.phase === "count") {
-    st.t += dt;
-    const c = Math.ceil(-st.t);
-    if (c < st.countShown && c >= 1) { st.countShown = c; sfx.count(); }
-    if (st.t >= 0) { st.phase = "race"; st.t = 0; sfx.go(); st.banner = { text: "출발!", t: 0, color: "#fde047" }; }
-  } else if (st.phase === "race") {
-    st.t += dt;
-    const u = Math.min(1, st.t / T);
-    for (let i = 0; i < N; i++) st.p[i] = progress(st.plan, i, u);
-    // 북소리: 막판으로 갈수록 빨라짐
-    st.beatT -= dt;
-    if (st.beatT <= 0) { sfx.beat(u > 0.8); st.beatT = 0.5 - 0.32 * u; }
-    if (u >= 1) { st.phase = "freeze"; st.frozen = 0; st.flash = 1; sfx.finish(); }
-  } else if (st.phase === "freeze") {
-    st.frozen += dt;
-    if (st.frozen > 1.1) { st.phase = "after"; st.after = 0; }
-  } else if (st.phase === "after") {
-    // 나머지 주자들도 결승선까지
-    st.after += dt;
-    for (let i = 0; i < N; i++) {
-      const v = Math.max(speed(st.plan, i, 1), (1.02 - st.plan.f[i]) / (2.0 / T)) / T;
-      const lim = 1.06 - st.final.indexOf(i) * 0.004;
-      st.p[i] = Math.min(lim, st.p[i] + v * dt * (st.p[i] > 1 ? Math.max(0, (lim - st.p[i]) / 0.06) : 1));
-    }
-    if (st.after > 2.6 && !st.doneAt) { st.doneAt = now; showResult(); }
-  }
-
-  // 현재 순위
-  if (st.phase === "race" || st.phase === "count") {
-    st.order = STORIES.map((_, i) => i).sort((a, b) => st.p[b] - st.p[a] || a - b);
-  } else st.order = st.final.slice();
-  const lead = st.order[0];
-  if (st.phase === "race" && st.t > 1.2 && lead !== st.leader) {
-    const gapOk = st.p[lead] - st.p[st.leader] > 0.002 || st.leader < 0;
-    if (gapOk) {
-      if (st.leader >= 0 && st.t - st.lastSwap > 0.7) {
-        st.banner = { text: `역전! ${STORIES[lead].name} 선두!`, t: 0, color: STORIES[lead].color };
-        sfx.swap();
-      }
-      st.leader = lead; st.lastSwap = st.t;
-    }
-  } else if (st.phase === "race" && st.leader < 0 && st.t > 0.6) st.leader = lead;
-
-  // ---------- 그리기 ----------
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#0b1020"; ctx.fillRect(0, 0, cv.width, cv.height);
   useView(ctx);
-  // 막판 카메라 살짝 흔들림
-  const u = Math.max(0, st.t / T);
-  if (st.phase === "race" && u > 0.85) ctx.translate((Math.random() - .5) * 4 * (u - .85) / .15, (Math.random() - .5) * 4 * (u - .85) / .15);
-  drawTrack(st.t);
-
-  // 먼지
-  for (let i = 0; i < N; i++) {
-    if (st.phase !== "race" && st.phase !== "after") break;
-    if (Math.random() < 0.5) dust.push({ x: posX(st.p[i]) - 18, y: laneY(i) - 2, vx: -60 - Math.random() * 80, vy: -20 - Math.random() * 30, life: .5 });
-  }
-  for (let k = dust.length - 1; k >= 0; k--) {
-    const d = dust[k];
-    if (st.phase !== "freeze") { d.x += d.vx * dt; d.y += d.vy * dt; d.life -= dt; }
-    if (d.life <= 0) { dust.splice(k, 1); continue; }
-    ctx.fillStyle = `rgba(254,215,170,${d.life})`; ctx.beginPath(); ctx.arc(d.x, d.y, 6 + (0.5 - d.life) * 14, 0, 7); ctx.fill();
-  }
-
-  const running = st.phase === "race" || st.phase === "after";
-  for (let i = 0; i < N; i++) {
-    const rank = st.order.indexOf(i);
-    const ph = st.p[i] * 2 * Math.PI * 34;
-    const rk = st.phase === "count" ? "" : (st.phase === "race" ? rank + 1 + "위" : "");
-    drawRunner(i, posX(st.p[i]), laneY(i), ph, running && st.p[i] < 1.055, rk, rank === 0 && st.phase === "race");
-  }
-
-  drawHUD(st);
-
-  // 카운트다운 숫자
-  if (st.phase === "count" && st.t > -3) {
-    const c = Math.ceil(-st.t), frac = (-st.t) % 1;
-    ctx.save(); ctx.translate(W / 2, H / 2 + 60); ctx.scale(1 + frac * .6, 1 + frac * .6);
-    ctx.font = "260px Jua"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.lineWidth = 16; ctx.strokeStyle = "#111827"; ctx.strokeText(c, 0, 0);
-    ctx.fillStyle = "#fde047"; ctx.fillText(c, 0, 0); ctx.restore();
-  }
-  // 배너 (출발 / 역전)
-  if (st.banner) {
-    const b = st.banner; b.t += dt;
-    const a = b.t < 0.15 ? b.t / 0.15 : Math.max(0, 1 - (b.t - 0.8) / 0.4);
-    if (a <= 0) st.banner = null;
-    else {
-      ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, 560);
-      const sc = b.t < 0.15 ? 0.6 + b.t / 0.15 * 0.6 : 1.2 - Math.min(0.2, (b.t - 0.15));
-      ctx.scale(sc, sc); ctx.rotate(-0.04);
-      ctx.font = "110px Jua"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.lineWidth = 18; ctx.strokeStyle = "#111827"; ctx.strokeText(b.text, 0, 0);
-      ctx.fillStyle = b.color; ctx.fillText(b.text, 0, 0);
-      ctx.lineWidth = 3; ctx.strokeStyle = "#fff"; ctx.strokeText(b.text, 0, 0);
-      ctx.restore();
-    }
-  }
-  // 막판 긴장감
-  if (st.phase === "race" && u > 0.8) {
-    const pulse = (Math.sin(st.t * 14) + 1) / 2;
-    ctx.save(); ctx.lineWidth = 30; ctx.strokeStyle = `rgba(239,68,68,${0.25 + pulse * 0.35})`; ctx.strokeRect(0, 0, W, H); ctx.restore();
-    if (u > 0.86 && !st.banner) {
-      ctx.save(); ctx.globalAlpha = 0.6 + pulse * 0.4; ctx.font = "64px Jua"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.lineWidth = 12; ctx.strokeStyle = "#111827"; ctx.strokeText("🔥 결승선이 코앞! 🔥", W / 2, 560);
-      ctx.fillStyle = "#fff"; ctx.fillText("🔥 결승선이 코앞! 🔥", W / 2, 560); ctx.restore();
-    }
-  }
-  // 결승 순간 사진 판정
-  if (st.phase === "freeze") {
-    ctx.save(); ctx.font = "120px Jua"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.lineWidth = 18; ctx.strokeStyle = "#111827"; ctx.strokeText("📸 결승!", W / 2, 560);
-    ctx.fillStyle = "#fde047"; ctx.fillText("📸 결승!", W / 2, 560); ctx.restore();
-  }
-  if (st.flash > 0) {
-    ctx.fillStyle = `rgba(255,255,255,${st.flash})`; ctx.fillRect(0, 0, W, H);
-    st.flash = Math.max(0, st.flash - dt * 2.5);
-  }
-  raf = requestAnimationFrame(frame);
+  ctx.save();
+  const done = st.mode.frame(dt, now);
+  ctx.restore();
+  if (done && !st.doneAt) { st.doneAt = now; showResult(); }
+  raf = requestAnimationFrame(loop);
 }
 
 // =====================================================================
@@ -732,7 +549,7 @@ function burst() {
   };
   requestAnimationFrame(loop);
 }
-$("replay").onclick = () => { if (st) startRace(st.votes); };
+$("replay").onclick = () => { if (st) startShow(st.votes); };
 $("home").onclick = () => { cancelAnimationFrame(raf); hideResult(); $("setup").classList.add("show"); pollStats(); drawIdle(); };
 
 // =====================================================================
@@ -742,14 +559,14 @@ $("startDemo").onclick = () => {
   audio();
   // 300명 정도가 고르게 나뉜, 접전인 가짜 결과
   const votes = STORIES.map(() => 25 + Math.floor(Math.random() * 40));
-  startRace(votes);
+  startShow(votes);
 };
 $("startReal").onclick = async () => {
   audio();
   const pin = $("pin").value.trim();
-  if (!VOTE_URL) return alert("data.js 의 VOTE_URL 이 비어 있어요. 연습 레이스만 가능합니다.");
+  if (!VOTE_URL) return alert("data.js 의 VOTE_URL 이 비어 있어요. 연습만 가능합니다.");
   if (!pin) return alert("관리자 번호를 먼저 입력해 주세요.");
-  if (!confirm("투표를 마감하고 결과 레이스를 시작할까요?")) return;
+  if (!confirm("투표를 마감하고 결과 발표를 시작할까요?")) return;
   const btn = $("startReal"); btn.disabled = true; btn.textContent = "집계 중…";
   try {
     const c = await voteApi({ action: "close", pin });
@@ -757,11 +574,11 @@ $("startReal").onclick = async () => {
     await sleep(1500); // 마감 직전에 보낸 표까지 반영되도록 잠깐 대기
     const out = await voteApi({ action: "stats", pin });
     if (!out.ok || !out.counts) throw new Error("득표 수를 받지 못했어요");
-    startRace(out.counts);
+    startShow(out.counts);
   } catch (e) {
     alert("시작하지 못했어요: " + e.message);
   } finally {
-    btn.disabled = false; btn.textContent = "🏁 투표 마감하고 레이스 시작!";
+    btn.disabled = false; btn.textContent = "🏁 투표 마감하고 결과 발표!";
   }
 };
 
@@ -769,7 +586,24 @@ function drawIdle() {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#0b1020"; ctx.fillRect(0, 0, cv.width, cv.height);
 }
 
+function renderModes() {
+  if (!MODES[modeKey]) modeKey = "run";
+  const box = $("modes"); box.innerHTML = "";
+  for (const [k, m] of Object.entries(MODES)) {
+    const b = document.createElement("button");
+    b.className = k === modeKey ? "on" : "";
+    b.innerHTML = `${m.label}<small>${m.desc || ""}</small>`;
+    b.onclick = () => { modeKey = k; localStorage.setItem("vote.mode", k); renderModes(); };
+    box.appendChild(b);
+  }
+}
+</script>
+<script src="mode-survival.js?v=20261216d"></script>
+<script src="mode-kart.js?v=20261216d"></script>
+<script src="mode-run.js?v=20261216d"></script>
+<script>
 (async () => {
+  renderModes();
   await Promise.all([document.fonts.load("40px Jua").catch(() => {}), ...STORIES.map((_, i) => buildFace(i))]);
   renderSlots();
   pollStats();
