@@ -413,45 +413,10 @@ function drawFace(g, i, x, y, r, ring = 5, glow = false) {
   if (glow) g.restore();
   g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.clip(); g.drawImage(faces[i], x - r, y - r, r * 2, r * 2); g.restore();
 }
-// 졸라맨 (발 위치 기준). o: { phase, run, lean, arms(0 내림~1 만세), kick, rot, glow, s(크기) }
-function drawFigure(g, i, x, foot, o = {}) {
-  const s = o.s || 1, ph = o.phase || 0, run = !!o.run;
-  g.save(); g.translate(x, foot); g.scale(s, s);
-  if (o.rot) { g.translate(0, -60); g.rotate(o.rot); g.translate(0, 60); }
-  const bob = run ? -Math.abs(Math.sin(ph)) * 6 : 0, lean = o.lean || 0;
-  const hipX = 0, hipY = -40 + bob;
-  const shX = Math.sin(lean) * 30, shY = hipY - Math.cos(lean) * 30;
-  const headR = 31, hx = shX + Math.sin(lean) * (headR + 4), hy = shY - Math.cos(lean) * (headR + 4);
-  if (!o.noShadow) { g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.ellipse(0, 2, 30, 6, 0, 0, 7); g.fill(); }
-  g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#111827"; g.lineWidth = 7;
-  const limb = (ax, ay, a1, l1, a2, l2) => {
-    const kx = ax + Math.sin(a1) * l1, ky = ay + Math.cos(a1) * l1;
-    g.beginPath(); g.moveTo(ax, ay); g.lineTo(kx, ky); g.lineTo(kx + Math.sin(a2) * l2, ky + Math.cos(a2) * l2); g.stroke();
-  };
-  const sw = run ? Math.sin(ph) : 0, kick = o.kick || 0;
-  for (const d of [1, -1]) {
-    const th = sw * 0.85 * d + (kick ? Math.sin(ph * 2 + d) * kick : 0.12 * d * (run ? 0 : 1));
-    const knee = run ? 0.25 + 0.95 * Math.max(0, Math.cos(ph + (d > 0 ? 0 : Math.PI))) : kick * 0.8;
-    limb(hipX, hipY, th, 21, th - knee, 21);
-  }
-  g.strokeStyle = STORIES[i].color; g.lineWidth = 13;
-  g.beginPath(); g.moveTo(hipX, hipY); g.lineTo(shX, shY); g.stroke();
-  g.strokeStyle = "#111827"; g.lineWidth = 7;
-  const arms = o.arms || 0;
-  for (const d of [1, -1]) {
-    const base = run ? -sw * d + 0.1 : 0.35 * d;
-    const up = d * (Math.PI - 0.5) + (kick ? Math.sin(ph * 3 + d) * 0.6 : 0);
-    const th = base * (1 - arms) + up * arms;
-    const bend = (run ? 1.5 : 0.25 * d) * (1 - arms);
-    limb(shX, shY + 4, th, 18, th + bend, 16);
-  }
-  drawFace(g, i, hx, hy, headR, 5, o.glow);
-  g.restore();
-  return { hx: x + hx * s, hy: foot + hy * s, r: headR * s };
-}
-
 const MODES = {};
-let modeKey = localStorage.getItem("vote.mode") || "survival";
+let modeKey = localStorage.getItem("vote.mode") || "kart";
+// 고른 방식이 없으면(예: 3D를 못 쓰는 컴퓨터) 카트 → 달리기 순으로
+const currentMode = () => (MODES[modeKey] ? modeKey : MODES.kart ? "kart" : "run");
 let st = null, raf = 0, last = 0;
 
 function startShow(votes) {
@@ -459,7 +424,8 @@ function startShow(votes) {
   hideResult();
   $("setup").classList.remove("show");
   const final = STORIES.map((_, i) => i).sort((a, b) => votes[b] - votes[a]);
-  const mode = MODES[modeKey] || MODES.run;
+  if (st && st.mode && st.mode.stop) st.mode.stop();
+  const mode = MODES[currentMode()];
   st = mode.start(votes, final);
   st.votes = votes; st.final = final; st.mode = mode; st.doneAt = null;
   last = performance.now();
@@ -468,7 +434,8 @@ function startShow(votes) {
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = "#0b1020"; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (st.mode.transparent) ctx.clearRect(0, 0, cv.width, cv.height);
+  else { ctx.fillStyle = "#0b1020"; ctx.fillRect(0, 0, cv.width, cv.height); }
   useView(ctx);
   ctx.save();
   const done = st.mode.frame(dt, now);
@@ -550,7 +517,7 @@ function burst() {
   requestAnimationFrame(loop);
 }
 $("replay").onclick = () => { if (st) startShow(st.votes); };
-$("home").onclick = () => { cancelAnimationFrame(raf); hideResult(); $("setup").classList.add("show"); pollStats(); drawIdle(); };
+$("home").onclick = () => { cancelAnimationFrame(raf); if (st && st.mode.stop) st.mode.stop(); hideResult(); $("setup").classList.add("show"); pollStats(); drawIdle(); };
 
 // =====================================================================
 //  시작 버튼
@@ -587,20 +554,20 @@ function drawIdle() {
 }
 
 function renderModes() {
-  if (!MODES[modeKey]) modeKey = "run";
+  const cur = currentMode();
   const box = $("modes"); box.innerHTML = "";
-  for (const [k, m] of Object.entries(MODES)) {
+  for (const k of ["kart", "run"].filter((x) => MODES[x])) {
+    const m = MODES[k];
     const b = document.createElement("button");
-    b.className = k === modeKey ? "on" : "";
+    b.className = k === cur ? "on" : "";
     b.innerHTML = `${m.label}<small>${m.desc || ""}</small>`;
     b.onclick = () => { modeKey = k; localStorage.setItem("vote.mode", k); renderModes(); };
     box.appendChild(b);
   }
 }
 </script>
-<script src="mode-survival.js?v=20261216d"></script>
-<script src="mode-kart.js?v=20261216d"></script>
-<script src="mode-run.js?v=20261216d"></script>
+<script src="mode-run.js?v=20261216e"></script>
+<script type="module" src="mode-kart3d.js?v=20261216e"></script>
 <script>
 (async () => {
   renderModes();
