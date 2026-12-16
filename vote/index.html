@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex" />
   <title>사연 투표</title>
   <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
-  <script src="data.js?v=20261216c"></script>
+  <script src="data.js?v=20261216d"></script>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; background: #fff7ed; font-family: system-ui, -apple-system, sans-serif; color: #1f2937; -webkit-tap-highlight-color: transparent; }
@@ -81,6 +81,8 @@
   const saved = () => { try { return JSON.parse(localStorage.getItem("vote.done") || "null"); } catch (e) { return null; } };
 
   let selected = null;
+  function renderList() {
+  $("list").innerHTML = "";
   STORIES.forEach((s) => {
     const el = document.createElement("div");
     el.className = "card";
@@ -94,16 +96,20 @@
     const text = el.querySelector(".text"), more = el.querySelector(".more");
     requestAnimationFrame(() => { if (text.scrollHeight > text.clientHeight + 2) more.style.display = "block"; });
     more.onclick = () => { const c = text.classList.toggle("clip"); more.textContent = c ? "더 보기 ▾" : "접기 ▴"; };
-    el.querySelector(".pick").onclick = () => {
+    const pick = () => {
       selected = s;
       document.querySelectorAll(".card").forEach((c) => c.classList.toggle("sel", c === el));
       el.querySelectorAll(".pick")[0].textContent = "✔ 선택됨";
       document.querySelectorAll(".card:not(.sel) .pick").forEach((b) => (b.textContent = "이 사연 선택"));
-      $("send").textContent = `${s.id}번 사연에 투표하기`;
+      if (!$("send").disabled) $("send").textContent = `${s.id}번 사연에 투표하기`;
       $("msg").textContent = "";
-      $("bar").classList.add("show");
+      if (!$("done").classList.contains("show")) $("bar").classList.add("show");
     };
+    el.querySelector(".pick").onclick = pick;
+    if (selected && selected.id === s.id) pick();
   });
+  }
+  renderList();
 
   function showDone(storyId, kind) {
     const s = STORIES.find((x) => x.id === storyId);
@@ -148,6 +154,14 @@
     try {
       const st = await voteApi({ action: "status" });
       if (!st.ok) return;
+      // 관리자가 결과 화면에서 고친 최신 사연 반영
+      if (st.stories) {
+        try { localStorage.setItem("vote.stories", JSON.stringify(st.stories)); } catch (e) {}
+        if (applyStories(st.stories)) {
+          renderList();
+          if (prev && $("done").classList.contains("show")) showDone(prev.story);
+        }
+      }
       if (prev && prev.round !== st.round) { localStorage.removeItem("vote.done"); location.reload(); return; }
       if (!prev && !st.open) showDone(null, "closed");
     } catch (e) {}

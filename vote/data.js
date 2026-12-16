@@ -51,3 +51,20 @@ async function voteApi(body) {
   });
   return res.json();
 }
+
+// 서버("사연" 탭)에 저장된 최신 사연을 STORIES 에 덮어쓰기. 바뀐 게 있으면 true
+function applyStories(list) {
+  if (!Array.isArray(list)) return false;
+  let changed = false;
+  list.forEach((s) => {
+    const st = STORIES.find((x) => x.id === Number(s && s.id));
+    if (!st) return;
+    ["name", "title", "text"].forEach((k) => {
+      if (typeof s[k] === "string" && s[k] !== st[k]) { st[k] = s[k]; changed = true; }
+    });
+  });
+  return changed;
+}
+
+// 지난번에 받아둔 사연을 먼저 보여주기 (서버 응답 오기 전 깜빡임 방지)
+try { applyStories(JSON.parse(localStorage.getItem("vote.stories") || "null")); } catch (e) {}
