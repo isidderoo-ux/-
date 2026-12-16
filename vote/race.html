@@ -639,7 +639,7 @@ function drawIdle() {
 function renderModes() {
   const cur = currentMode();
   const box = $("modes"); box.innerHTML = "";
-  for (const k of ["kart", "rocket3d", "run3d", "run"].filter((x) => MODES[x])) {
+  for (const k of ["kart", "rocket3d", "horse3d", "swim3d", "sled3d", "run3d", "run"].filter((x) => MODES[x])) {
     const m = MODES[k];
     const b = document.createElement("button");
     b.className = k === cur ? "on" : "";
@@ -653,6 +653,9 @@ function renderModes() {
 <script type="module" src="mode-kart3d.js?v=20261216e"></script>
 <script type="module" src="mode-run3d.js?v=20261216f"></script>
 <script type="module" src="mode-rocket3d.js?v=20261216a"></script>
+<script type="module" src="mode-horse3d.js?v=20261217a"></script>
+<script type="module" src="mode-swim3d.js?v=20261217a"></script>
+<script type="module" src="mode-sled3d.js?v=20261217a"></script>
 <script>
 (async () => {
   renderModes();
