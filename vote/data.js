@@ -13,7 +13,7 @@ const VOTE_PAGE_URL = "https://attend.iasis-ministry.org/vote/";
 
 // vote/apps-script-vote.gs 를 새 구글 시트에 배포한 뒤 …/exec 주소를 넣으세요.
 // 비워두면 투표가 저장되지 않습니다 (race.html 은 '연습' 버튼으로 가짜 데이터 레이스 가능).
-const VOTE_URL = "";
+const VOTE_URL = "https://script.google.com/macros/s/AKfycbw9kqDd71G6y2qDuF32KP40En3ATDWafNyam8NCNB6GVIxKMdfRUL4eCN-u0ouxN1qkpQ/exec";
 
 // 결과 화면에서 득표 수(표 수와 %)를 보여줄지
 const SHOW_COUNTS = true;
