@@ -143,6 +143,7 @@
         <button class="sub" id="fsBtn">⛶ 전체 화면</button>
         <button class="sub" id="soundBtn"></button>
         <button class="sub" id="qualityBtn"></button>
+        <button class="sub" id="drawBtn">🎲 랜덤 뽑기</button>
       </div>
       <div class="admin">
         <span><span id="pinLabel">관리자 번호</span> <input id="pin" type="password" autocomplete="off" /></span>
@@ -601,6 +602,7 @@ $("delTopic").onclick = async () => {
   } catch (e) { alert("서버 연결 실패"); }
 };
 
+$("drawBtn").onclick = () => { location.href = "draw.html"; };
 $("fsBtn").onclick = () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); };
 
 // =====================================================================
