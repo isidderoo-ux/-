@@ -2,7 +2,7 @@
 //  · 야외 수영장 7레인, 한 번 왕복. 출발대에서 "풍덩!" 다이빙으로 시작합니다
 //  · 자유형으로 물살을 가르다 반대편 벽에서 턴, "쥐 났다!"·"돌핀킥!"으로 순위가 바뀌고
 //  · 실제 득표 순서대로 출발 벽을 터치합니다
-import { THREE, registerRace, canvasTex, signTex, numTex, mat, rnd, V, makeStick, makePuffs, makeCrowd } from "./mode3d-engine.js";
+import { THREE, registerRace, canvasTex, signTex, numTex, mat, rnd, V, makeStick, makePuffs, makeCrowd } from "./mode3d-engine.js?v=20261217hq";
 
 const PL = 60, LW = 3, PW = LW * 7 + 2, DEPTH = 3, M = 3.0;   // 풀 길이·레인 폭·풀 폭·깊이·벽 여유
 const zOf = (i) => (i - (N - 1) / 2) * LW;

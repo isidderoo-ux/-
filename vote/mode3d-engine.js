@@ -1,8 +1,10 @@
 // 3D 결과 모드 공통 엔진 (경마·수영·눈썰매가 함께 씁니다)
+//  · cfg.hq 를 켜면 고화질판(mode3d-hq.js): 실제 하늘, 부드러운 그림자, 색 보정, 화질 자동 조절
 //  · 카운트다운 → 20초 레이스 → 결승 정지 → 마무리 → 결과 화면
 //  · 실시간 순위판, 역전 배너, 이름표, 사건 팝업, 중계 카메라 전환
 //  · 각 모드는 경기장(build), 선수 배치(place), 카메라 위치(shots)만 만들면 됩니다
 import * as THREE from "./lib/three.min.js";
+import { setupQuality, faceSprite, headShadow } from "./mode3d-hq.js?v=20261217hq";
 export { THREE };
 
 // ---------------------------------------------------------------- 도우미
@@ -39,7 +41,9 @@ export const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) /
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 // 관절 있는 졸라맨 (앞 = +x, 엉덩이가 원점). 얼굴은 항상 카메라를 보는 스프라이트
-export function makeStick(i, { hip = 0.2, head = 2.3, shirt } = {}) {
+export function makeStick(i, opt = {}) {
+  if (opt.hq) return makeStickHQ(i, opt);
+  const { hip = 0.2, head = 2.3, shirt } = opt;
   const black = mat(0x111827, 0.6), cloth = mat(new THREE.Color(shirt || STORIES[i].color), 0.5);
   const body = new THREE.Group();
   const limb = (r, len, m) => { const g = new THREE.Group(); const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), m); c.position.y = -len / 2; g.add(c); return g; };
@@ -55,6 +59,33 @@ export function makeStick(i, { hip = 0.2, head = 2.3, shirt } = {}) {
   }
   const face = new THREE.Sprite(new THREE.SpriteMaterial({ map: faceTexture(i) }));
   face.scale.set(head, head, 1); face.position.y = 1.5 + head * 0.5; body.add(face);
+  return { body, legs, arms, face };
+}
+// 고화질 졸라맨: 매끈한 캡슐 팔다리, 관절, 광택 있는 옷, 그림자
+function makeStickHQ(i, { hip = 0.2, head = 2.3, shirt } = {}) {
+  const black = mat(0x1f2937, 0.45);
+  const cloth = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(shirt || STORIES[i].color), roughness: 0.6, sheen: 1, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffffff) });
+  const body = new THREE.Group();
+  const joint = (r, m) => { const s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), m); s.castShadow = true; return s; };
+  const limb = (r, len, m) => { const g = new THREE.Group(); const c = new THREE.Mesh(new THREE.CapsuleGeometry(r, len - r * 2, 4, 10), m); c.position.y = -len / 2; c.castShadow = true; g.add(c); return g; };
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.95, 6, 14), cloth); torso.position.y = 0.78; torso.castShadow = true; body.add(torso);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.3, 8), black); neck.position.y = 1.55; body.add(neck);
+  const legs = [], arms = [];
+  for (const s of [-1, 1]) {
+    const thigh = limb(0.14, 1.0, black); thigh.position.set(0, 0, s * hip); body.add(thigh);
+    const knee = joint(0.13, black); knee.position.y = -1.0; thigh.add(knee);
+    const shin = limb(0.12, 1.0, black); shin.position.y = -1.0; thigh.add(shin);
+    const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.3, 4, 8), mat(0xf8fafc, 0.4)); foot.rotation.z = Math.PI / 2; foot.position.set(0.12, -1.0, 0); foot.castShadow = true; shin.add(foot);
+    legs.push({ thigh, shin });
+    const up = limb(0.11, 0.75, black); up.position.set(0, 1.35, s * 0.36); body.add(up);
+    up.add(joint(0.15, cloth));
+    const elbow = joint(0.1, black); elbow.position.y = -0.75; up.add(elbow);
+    const fore = limb(0.1, 0.7, black); fore.position.y = -0.75; up.add(fore);
+    const hand = joint(0.12, black); hand.position.y = -0.72; fore.add(hand);
+    arms.push({ up, fore });
+  }
+  const face = faceSprite(i, head); face.position.y = 1.5 + head * 0.5; body.add(face);
+  const hs = headShadow(head * 0.4); hs.position.copy(face.position); body.add(hs);
   return { body, legs, arms, face };
 }
 // 만세
@@ -106,7 +137,7 @@ export function makeCrowd(scene, seats) {
 
 // ---------------------------------------------------------------- 모드 등록
 export function registerRace(cfg) {
-  let renderer = null, scene, camera, glCanvas, world = null, st = null;
+  let renderer = null, scene, camera, glCanvas, world = null, st = null, q = null;
   const C = Object.assign({
     limBase: 1.035, limStep: 0.004, finishAt: 0.86, shotLen: 3.2, swapShot: "side",
     goText: "출발!", freezeText: "📸 결승!", lastText: "🔥 결승선이 코앞! 🔥", stages: [],
@@ -134,8 +165,11 @@ export function registerRace(cfg) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     if (C.shadows) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; }
     scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(50, W / H, 0.3, 2000);
-    world = C.build(scene, camera, renderer);
+    camera = new THREE.PerspectiveCamera(50, W / H, 0.3, C.hq ? 6000 : 2000);
+    // 고화질판: 실제 하늘·그림자·후처리 (화질 "보통"이면 후처리 없이)
+    if (C.hq) q = setupQuality(renderer, scene, camera, C.label3);
+    world = C.build(scene, camera, renderer, q);
+    if (q) q.sun = world.sun || null;
   }
   function start(votes, final) {
     ensure();
@@ -147,6 +181,7 @@ export function registerRace(cfg) {
       shot: { type: C.startShot, since: -3.4, fixed: null }, camPos: V(), look: V(), cut: true,
     };
     C.reset(world, st);
+    q?.reset();
     glCanvas.style.display = "block";
     return st;
   }
@@ -287,16 +322,18 @@ export function registerRace(cfg) {
   }
 
   function fitCanvas() {
-    const w = Math.round(W * view.s), h = Math.round(H * view.s), pr = Math.min(view.dpr, 1.5);
-    if (glCanvas.dataset.size !== `${w}x${h}x${pr}`) {
-      glCanvas.dataset.size = `${w}x${h}x${pr}`;
-      renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
+    const w = Math.round(W * view.s), h = Math.round(H * view.s), pr = q ? q.pixelRatio(view.dpr) : Math.min(view.dpr, 1.5);
+    const key = `${w}x${h}x${pr}${q ? q.key() : ""}`;
+    if (glCanvas.dataset.size !== key) {
+      glCanvas.dataset.size = key;
+      if (q) q.resize(w, h, pr); else { renderer.setPixelRatio(pr); renderer.setSize(w, h, false); }
       Object.assign(glCanvas.style, { left: view.x + "px", top: view.y + "px", width: w + "px", height: h + "px" });
     }
   }
   function frame(dt) {
+    q?.watch(dt, st.phase === "count" && st.t > -2.6);
     update(dt); C.place(world, st, dt); camera3(dt); fitCanvas();
-    renderer.render(scene, camera);
+    if (q) q.render(dt); else renderer.render(scene, camera);
     drawHUD(dt);
     return st.done;
   }

@@ -1,8 +1,9 @@
-// 결과 발표 모드: 3D 경마 (race.html 이 불러옵니다)
+// 결과 발표 모드: 3D 경마 — 고화질판 (race.html 이 불러옵니다)
 //  · 타원형 경마장 한 바퀴. 출발 게이트가 열리면 7마리가 동시에 뛰쳐나갑니다
 //  · 졸라맨 기수가 말을 타고, "휘청!"·"채찍질!"로 순위가 바뀌고
 //  · 마지막 직선에서 사진 판정과 함께 실제 득표 순서대로 결승선을 통과합니다
-import { THREE, registerRace, canvasTex, signTex, numTex, mat, rnd, V, makeStick, cheer, makePuffs, makeCrowd } from "./mode3d-engine.js";
+import { THREE, registerRace, canvasTex, signTex, numTex, mat, rnd, V, makeStick, cheer, makePuffs } from "./mode3d-engine.js?v=20261217hq";
+import { sunDir, addSky, addSun, grassMaterial, bumpy, makeStand, leafTrees, shadows } from "./mode3d-hq.js?v=20261217hq";
 
 const L = 110, R = 38, LANE = 2.5, R0 = R + 2;              // 직선 길이, 안쪽 반지름, 레인 폭
 const TOTAL = 2 * L + 2 * Math.PI * R;                      // 한 바퀴 (안쪽 기준)
@@ -25,96 +26,90 @@ function at(d, r, out = V()) {
 const dOf = (p) => DF + p * TOTAL;
 
 // ---------------------------------------------------------------- 경마장
-function build(scene) {
-  scene.background = new THREE.Color(0x9bd2fb);
-  scene.fog = new THREE.Fog(0xcfe6fb, 200, 520);
-  scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x3f6212, 1.6));
-  const sun = new THREE.DirectionalLight(0xfff4e0, 2.6); sun.position.set(-40, 120, -80); scene.add(sun);
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(700, 32, 16), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false,
-    map: canvasTex(16, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "#1e3a8a"); gr.addColorStop(0.45, "#7dd3fc"); gr.addColorStop(0.5, "#e0f2fe"); gr.addColorStop(1, "#e0f2fe"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }) }));
-  scene.add(sky);
+const SUN = sunDir(42, 20);   // 관중석(-z) 쪽을 보는 카메라 뒤에서 비추도록
+function build(scene, camera, renderer, q) {
+  addSky(scene, renderer, SUN, { fog: [0xaec4da, 320, 1300] });
+  const sun = addSun(scene, SUN, { half: [42, 32], high: q.high });
 
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshStandardMaterial({ roughness: 1,
-    map: canvasTex(256, 256, (g, w, h) => { g.fillStyle = "#4d7c0f"; g.fillRect(0, 0, w, h); g.fillStyle = "#578a12"; for (let k = 0; k < 8; k += 2) g.fillRect(k * w / 8, 0, w / 8, h); }, [120, 120]) }));
-  grass.rotation.x = -Math.PI / 2; scene.add(grass);
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), grassMaterial([110, 110]));
+  grass.rotation.x = -Math.PI / 2; grass.receiveShadow = true; scene.add(grass);
 
-  // 흙 주로 (안쪽 R ~ 바깥 R0+7레인+2)
+  // 흙 주로 (안쪽 R ~ 바깥 R0+7레인+2): 고운 흙 + 발굽 자국 + 요철
   const RO = rOf(N) + 1.5, pts = 160;
   const shape = new THREE.Shape(), hole = new THREE.Path(), p = V();
   for (let k = 0; k <= pts; k++) { at(TOTAL * k / pts, RO, p); k ? shape.lineTo(p.x, -p.z) : shape.moveTo(p.x, -p.z); }
   for (let k = pts; k >= 0; k--) { at(TOTAL * k / pts, R, p); k === pts ? hole.moveTo(p.x, -p.z) : hole.lineTo(p.x, -p.z); }
   shape.holes.push(hole);
-  const dirtTex = canvasTex(256, 256, (g, w, h) => { g.fillStyle = "#a16207"; g.fillRect(0, 0, w, h); for (let k = 0; k < 900; k++) { g.fillStyle = `rgba(${Math.random() < .5 ? "0,0,0" : "255,230,180"},${Math.random() * 0.12})`; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); } }, [1 / 16, 1 / 16]);
-  const dirt = new THREE.Mesh(new THREE.ShapeGeometry(shape, 1), new THREE.MeshStandardMaterial({ map: dirtTex, roughness: 1 }));
-  dirt.rotation.x = -Math.PI / 2; dirt.position.y = 0.05; scene.add(dirt);
+  const dirtTex = canvasTex(1024, 1024, (g, w, h) => {
+    g.fillStyle = "#8a5a2b"; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 40000; k++) { g.fillStyle = Math.random() < .5 ? `rgba(40,20,5,${Math.random() * 0.2})` : `rgba(230,190,140,${Math.random() * 0.16})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    for (let k = 0; k < 500; k++) { g.fillStyle = `rgba(50,28,10,${rnd(0.08, 0.2)})`; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, rnd(4, 8), rnd(3, 5), rnd(0, 3), 0, 7); g.fill(); }
+  }, [1 / 12, 1 / 12]);
+  const dirt = new THREE.Mesh(new THREE.ShapeGeometry(shape, 1), new THREE.MeshStandardMaterial({ map: dirtTex, normalMap: bumpy(256, 8000, 0.7, 1.4, 3, [1 / 6, 1 / 6]), roughness: 0.97 }));
+  dirt.rotation.x = -Math.PI / 2; dirt.position.y = 0.05; dirt.receiveShadow = true; scene.add(dirt);
   // 결승선
-  const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.6, RO - R), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  fl.rotation.x = -Math.PI / 2; fl.position.set(XF, 0.08, -(R + RO) / 2); scene.add(fl);
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.6, RO - R), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }));
+  fl.rotation.x = -Math.PI / 2; fl.position.set(XF, 0.08, -(R + RO) / 2); fl.receiveShadow = true; scene.add(fl);
 
-  // 흰 난간 (안쪽, 바깥)
-  const railMat = mat(0xffffff, 0.4);
+  // 흰 난간 (안쪽, 바깥): 광택 페인트
+  const railMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 });
   for (const r of [R - 0.4, RO + 0.4]) {
     const cp = []; for (let k = 0; k < 120; k++) { at(TOTAL * k / 120, r, p); cp.push(V(p.x, 1.2, p.z)); }
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cp, true), 240, 0.1, 6, true), railMat));
-    const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.15, 1.2, 0.15), railMat, 160), m4 = new THREE.Matrix4();
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cp, true), 300, 0.1, 8, true), railMat); tube.castShadow = true; scene.add(tube);
+    const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.07, 1.2, 8), railMat, 160), m4 = new THREE.Matrix4();
     for (let k = 0; k < 160; k++) { at(TOTAL * k / 160, r, p); m4.makeTranslation(p.x, 0.6, p.z); posts.setMatrixAt(k, m4); }
-    scene.add(posts);
+    posts.castShadow = true; scene.add(posts);
   }
   // 결승 기둥 (빨강·흰 원판)
   for (const r of [R - 0.6, RO + 0.6]) {
     at(DF, r, p);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 6, 8), mat(0xffffff)); pole.position.set(p.x, 3, p.z); scene.add(pole);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.12, 24), new THREE.MeshStandardMaterial({ map: canvasTex(64, 64, (g) => { g.fillStyle = "#dc2626"; g.fillRect(0, 0, 64, 64); g.fillStyle = "#fff"; g.fillRect(28, 0, 8, 64); g.fillRect(0, 28, 64, 8); }) }));
-    disc.rotation.z = Math.PI / 2; disc.position.set(p.x, 6.2, p.z); scene.add(disc);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 6, 12), mat(0xf8fafc, 0.3, 0.2)); pole.position.set(p.x, 3, p.z); pole.castShadow = true; scene.add(pole);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.12, 32), new THREE.MeshStandardMaterial({ roughness: 0.4, map: canvasTex(64, 64, (g) => { g.fillStyle = "#dc2626"; g.fillRect(0, 0, 64, 64); g.fillStyle = "#fff"; g.fillRect(28, 0, 8, 64); g.fillRect(0, 28, 64, 8); }) }));
+    disc.rotation.z = Math.PI / 2; disc.position.set(p.x, 6.2, p.z); disc.castShadow = true; scene.add(disc);
   }
 
-  // 관중석 (홈 직선 바깥)
-  const zS = -(RO + 7), seats = [];
-  const stand = new THREE.Group(), sm = mat(0x334155, 0.8);
-  for (let r = 0; r < 8; r++) {
-    const step = new THREE.Mesh(new THREE.BoxGeometry(L + 30, 1.2 + r * 1.2, 2.2), sm);
-    step.position.set(0, (1.2 + r * 1.2) / 2, zS - r * 2.2); stand.add(step);
-    for (let c = 0; c < 110; c++) seats.push([-(L + 26) / 2 + c * ((L + 26) / 110) + rnd(-.2, .2), 1.2 + r * 1.2 + 0.55, zS - r * 2.2]);
-  }
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(L + 34, 0.5, 12), mat(0x166534, 0.5)); roof.position.set(0, 15, zS - 9); stand.add(roof);
-  for (let k = 0; k < 6; k++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.5, 15, 0.5), mat(0xe5e7eb)); c.position.set(-(L + 30) / 2 + k * (L + 30) / 5, 7.5, zS - 18); stand.add(c); }
-  scene.add(stand);
-  const crowd = makeCrowd(scene, seats);
+  // 관중석 (홈 직선 바깥): 계단·의자·사람·지붕
+  const zS = -(RO + 7);
+  const stand = makeStand(L + 30, { rows: 8, seatColor: 0x15803d });
+  stand.group.rotation.y = Math.PI; stand.group.position.set(0, 0, zS); scene.add(stand.group);
 
   // 안쪽: 전광판, 연못, 나무
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(40, 9), new THREE.MeshBasicMaterial({ map: signTex("🐎 사연 경마 대회", { size: 130 }) }));
-  board.position.set(-10, 14, 6); scene.add(board);
-  for (const x of [-26, 6]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.8, 14, 0.8), mat(0x475569)); pl.position.set(x, 7, 6.5); scene.add(pl); }
-  const pond = new THREE.Mesh(new THREE.CircleGeometry(12, 32), mat(0x38bdf8, 0.2, 0.1)); pond.rotation.x = -Math.PI / 2; pond.scale.set(1.6, 1, 1); pond.position.set(30, 0.06, 14); scene.add(pond);
+  const frameM = mat(0x18181b, 0.5, 0.6);
+  const screen = new THREE.MeshBasicMaterial({ map: signTex("🐎 사연 경마 대회", { size: 130 }), toneMapped: false });
+  const board = new THREE.Mesh(new THREE.BoxGeometry(40, 9, 0.6), [frameM, frameM, frameM, frameM, screen, screen]);
+  board.position.set(-10, 14, 6); board.castShadow = true; scene.add(board);
+  for (const x of [-26, 6]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.8, 14, 0.8), frameM); pl.position.set(x, 7, 6.5); pl.castShadow = true; scene.add(pl); }
+  const pond = new THREE.Mesh(new THREE.CircleGeometry(12, 48), new THREE.MeshPhysicalMaterial({ color: 0x1e6b8a, roughness: 0.05, metalness: 0.1, clearcoat: 1 }));
+  pond.rotation.x = -Math.PI / 2; pond.scale.set(1.6, 1, 1); pond.position.set(30, 0.06, 14); pond.receiveShadow = true; scene.add(pond);
   const trees = [];
-  for (let k = 0; k < 40; k++) { const x = rnd(-L / 2 - 20, L / 2 + 20), z = rnd(-R + 10, R - 6); if (Math.hypot(x - 30, (z - 14) * 1.6) < 22 || (Math.abs(x + 10) < 24 && Math.abs(z - 6) < 6)) continue; trees.push([x, z, rnd(0.7, 1.2)]); }
-  for (let k = 0; k < 140; k++) { const a = rnd(0, Math.PI * 2), d = rnd(RO + L / 2 + 30, 330); const x = Math.cos(a) * d, z = Math.sin(a) * d * 0.8; if (z < -RO - 10 && Math.abs(x) < L) continue; trees.push([x, z, rnd(0.9, 1.6)]); }
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.5, 2.4, 6), mat(0x78350f), trees.length);
-  const leaves = new THREE.InstancedMesh(new THREE.SphereGeometry(2.6, 10, 8), mat(0x15803d, 0.9), trees.length);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = V(), sv = V();
-  trees.forEach(([x, z, s], k) => { m4.compose(v.set(x, 1.2 * s, z), q, sv.set(s, s, s)); trunk.setMatrixAt(k, m4); m4.compose(v.set(x, 4.4 * s, z), q, sv.set(s, s * 1.1, s)); leaves.setMatrixAt(k, m4); });
-  scene.add(trunk, leaves);
+  for (let k = 0; k < 40; k++) { const x = rnd(-L / 2 - 10, L / 2 + 10), z = rnd(-R + 28, R - 22); if (Math.hypot(x - 30, (z - 14) * 1.6) < 22 || (Math.abs(x + 10) < 24 && Math.abs(z - 6) < 6)) continue; trees.push([x, 0, z, rnd(0.8, 1.3)]); }
+  for (let k = 0; k < 160; k++) { const a = rnd(0, Math.PI * 2), d = rnd(RO + L / 2 + 30, 330); const x = Math.cos(a) * d, z = Math.sin(a) * d * 0.8; if (z < -RO - 10 && Math.abs(x) < L) continue; trees.push([x, 0, z, rnd(1, 1.8)]); }
+  leafTrees(scene, trees);
+  // 먼 언덕
+  const hillMat = mat(0x5b7a4a, 1);
+  for (let k = 0; k < 18; k++) { const a = rnd(0, Math.PI * 2), d = rnd(420, 520); const hl = new THREE.Mesh(new THREE.SphereGeometry(rnd(50, 90), 16, 10), hillMat); hl.scale.y = rnd(0.25, 0.4); hl.position.set(Math.cos(a) * d, -5, Math.sin(a) * d); scene.add(hl); }
 
   // 출발 게이트 (출발하면 땅속으로 내려감)
-  const gate = new THREE.Group(), gm = mat(0x16a34a, 0.5, 0.2), doors = [];
+  const gate = new THREE.Group(), gm = new THREE.MeshPhysicalMaterial({ color: 0x15803d, roughness: 0.4, metalness: 0.3, clearcoat: 0.6 }), doors = [];
   const g0 = at(DF, 0);
   for (let i = 0; i <= N; i++) { const wall = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.4, 0.2), gm); wall.position.set(0, 1.7, -(R0 - LANE / 2 + i * LANE)); gate.add(wall); }
   const beam = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.6, LANE * N + 0.6), gm); beam.position.set(0, 3.6, -(R0 + (N - 1) * LANE / 2)); gate.add(beam);
   for (let i = 0; i < N; i++) {
     const pivot = new THREE.Group(); pivot.position.set(1.7, 0, -(R0 - LANE / 2 + i * LANE)); gate.add(pivot);
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, LANE - 0.3), mat(0xfacc15, 0.5)); door.position.set(0, 1.5, -(LANE - 0.3) / 2 - 0.15); pivot.add(door);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, LANE - 0.3), mat(0xfacc15, 0.4, 0.2)); door.position.set(0, 1.5, -(LANE - 0.3) / 2 - 0.15); pivot.add(door);
     doors.push(pivot);
-    const n = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: numTex(i) })); n.position.set(1.81, 3.6, -(R0 + i * LANE)); n.rotation.y = Math.PI / 2; gate.add(n);
   }
+  shadows(gate, true, false);
+  for (let i = 0; i < N; i++) { const n = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: numTex(i), roughness: 0.6 })); n.position.set(1.81, 3.6, -(R0 + i * LANE)); n.rotation.y = Math.PI / 2; gate.add(n); }
   gate.position.x = g0.x + 1.0; scene.add(gate);
 
-  return { crowd, gate, doors, dust: makePuffs(scene, 220), horses: [] };
+  return { crowd: stand.crowd, gate, doors, dust: makePuffs(scene, 220), horses: [], sun };
 }
 
 // ---------------------------------------------------------------- 말 + 졸라맨 기수
 const COATS = ["#7c4a2d", "#3f2a1d", "#a0522d", "#d2b48c", "#5b3a29", "#f5f5f4", "#2b1d14"];
 function makeHorse(scene, i) {
-  const coat = mat(COATS[i % COATS.length], 0.7), dark = mat(0x1c1917, 0.8);
+  const coat = new THREE.MeshPhysicalMaterial({ color: COATS[i % COATS.length], roughness: 0.45, sheen: 0.6, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xffe8cc) }), dark = mat(0x1c1917, 0.8);
   const root = new THREE.Group(), horse = new THREE.Group(); root.add(horse);
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.75, 2.2, 6, 12), coat); body.rotation.z = Math.PI / 2; body.scale.set(1, 1, 0.85); body.position.y = 2.45; horse.add(body);
   const neckG = new THREE.Group(); neckG.position.set(1.35, 2.75, 0); horse.add(neckG);
@@ -134,9 +129,10 @@ function makeHorse(scene, i) {
   }
   // 안장 천 (사연 색 + 번호)
   const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.1, 1.75), mat(new THREE.Color(STORIES[i].color), 0.6)); cloth.position.set(0, 3.12, 0); horse.add(cloth);
-  for (const s of [-1, 1]) { const n = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7), new THREE.MeshBasicMaterial({ map: numTex(i) })); n.position.set(0, 2.75, s * 0.68); n.rotation.y = s > 0 ? 0 : Math.PI; horse.add(n); }
+  for (const s of [-1, 1]) { const n = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7), new THREE.MeshBasicMaterial({ map: numTex(i), toneMapped: false })); n.position.set(0, 2.75, s * 0.68); n.rotation.y = s > 0 ? 0 : Math.PI; horse.add(n); }
   // 기수
-  const j = makeStick(i, { hip: 0.62, head: 2.6 });
+  shadows(horse, true, false);
+  const j = makeStick(i, { hip: 0.62, head: 2.6, hq: true });
   j.body.position.set(-0.1, 3.3, 0); j.body.scale.setScalar(0.72); horse.add(j.body);
   // 바람 줄 (채찍질)
   const lines = new THREE.Group();
@@ -199,6 +195,9 @@ function place(world, st, dt) {
   });
   world.dust.update(dt);
   world.crowd.jump(t, st.lastLap || st.phase !== "race" ? 1 : 0.35);
+  // 그림자가 선수들 근처에서 선명하도록 해가 무리를 따라감
+  const c = at(st.order.slice(0, 4).reduce((a, i) => a + dOf(st.p[i]), 0) / 4, RM);
+  world.sun.follow(c.x, 0, c.z);
 }
 
 // ---------------------------------------------------------------- 중계 카메라
@@ -223,7 +222,7 @@ const shots = {
 };
 
 registerRace({
-  key: "horse3d", label3: "🐎 3D 경마", desc: "한 바퀴 승부, 사진 판정까지!", icon: "🐎", title: "사연 경마",
+  key: "horse3d", label3: "🐎 3D 경마", desc: "고화질! 한 바퀴 승부, 사진 판정까지!", hq: true, icon: "🐎", title: "사연 경마",
   build, reset, place, shots,
   startShot: "gate", startLen: 2.4, firstShot: "side", finishShot: "finish", shotCycle: ["side", "front", "heli", "behind", "rail"],
   label: (w, st, i) => { const h = w.horses[i]; const p = h.root.position; return V(p.x, p.y + 7.4, p.z); },
