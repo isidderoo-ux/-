@@ -16,7 +16,8 @@
  * [규칙]
  *  - 폰(기기)마다 1표. 같은 기기에서 다시 누르면 처음 표만 인정됩니다.
  *  - 결과 화면에서 [레이스 시작]을 누르면 투표가 자동으로 마감됩니다. (관리자 번호 필요)
- *  - 리허설 후에는 편집기에서 "resetVotes" 를 실행하면 기록이 지워지고 투표가 다시 열립니다.
+ *  - 리허설 후에는 결과 화면의 [🗑️ 투표 초기화] 버튼(관리자 번호 필요)을 누르거나
+ *    편집기에서 "resetVotes" 를 실행하면 기록이 지워지고 투표가 다시 열립니다.
  *  - 사연(이름/제목/내용)은 결과 화면의 [✏️ 사연 수정] 버튼(관리자 번호 필요)이나
  *    시트의 "사연" 탭에서 고칠 수 있습니다. 투표 화면은 열릴 때마다 최신 사연을 불러옵니다.
  *
@@ -38,6 +39,7 @@ function doPost(e) {
     if (d.action === "stats") return json(stats(d));
     if (d.action === "saveStories") return json(saveStories(d));
     if (d.action === "close" || d.action === "open") return json(setOpen(d, d.action === "open"));
+    if (d.action === "reset") return json(resetFromScreen(d));
     return json({ ok: false, error: "unknown" });
   } catch (err) {
     return json({ ok: false, error: String(err) });
@@ -171,6 +173,19 @@ function setOpen(d, open) {
   if (String(d.pin || "") !== ADMIN_PIN) return { ok: false, error: "pin" };
   if (open) props().deleteProperty("closed");
   else props().setProperty("closed", "1");
+  return status();
+}
+
+/** 결과 화면의 [투표 초기화] 버튼: 관리자 번호가 맞으면 resetVotes 와 같은 일을 합니다 */
+function resetFromScreen(d) {
+  if (String(d.pin || "") !== ADMIN_PIN) return { ok: false, error: "pin" };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return { ok: false, error: "busy" };
+  try {
+    resetVotes();
+  } finally {
+    lock.releaseLock();
+  }
   return status();
 }
 

@@ -44,6 +44,7 @@
     .admin { margin-top: 2.5vh; display: inline-flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: center; background: rgba(0,0,0,.25);
       border-radius: 16px; padding: 12px 18px; font-family: system-ui, sans-serif; font-size: 15px; }
     .admin input { width: 90px; font-size: 16px; padding: 6px 8px; border-radius: 8px; border: 0; text-align: center; }
+    .admin button.danger { background: #fee2e2; color: #b91c1c; }
     .admin button { border: 0; border-radius: 8px; padding: 7px 12px; font-size: 14px; font-family: system-ui, sans-serif; }
     .live { font-family: "Jua", sans-serif; font-size: 22px; }
 
@@ -133,6 +134,7 @@
         <span id="state"></span>
         <button id="reopen">투표 다시 열기</button>
         <button id="editBtn">✏️ 사연 수정</button>
+        <button id="resetBtn" class="danger">🗑️ 투표 초기화</button>
       </div>
     </div>
   </div>
@@ -390,6 +392,31 @@ $("reopen").onclick = async () => {
     if (!out.ok) return alert(out.error === "pin" ? "관리자 번호가 틀려요" : "실패: " + out.error);
     pollStats();
   } catch (e) { alert("서버 연결 실패"); }
+};
+// ---------- 투표 초기화 (관리자 번호 필요): 표를 모두 지우고 새 회차로 다시 열기 ----------
+$("resetBtn").onclick = async () => {
+  if (!VOTE_URL) return alert("data.js 의 VOTE_URL 이 비어 있어요.");
+  const pin = $("pin").value.trim();
+  if (!pin) { $("pin").focus(); return alert("먼저 관리자 번호를 입력해 주세요."); }
+  const btn = $("resetBtn");
+  btn.disabled = true;
+  try {
+    const now = await voteApi({ action: "stats", pin });
+    if (now.pinError || !now.counts) return alert("관리자 번호가 틀려요");
+    const typed = prompt(`지금까지 받은 ${now.total.toLocaleString("ko-KR")}표가 모두 지워지고 투표가 처음부터 다시 열려요.\n` +
+      `참가자는 투표 페이지를 새로 열면 다시 투표할 수 있어요.\n\n계속하려면 아래에 "초기화" 라고 입력하세요.`);
+    if (typed === null) return;
+    if (typed.trim() !== "초기화") return alert("입력이 달라서 취소했어요.");
+    const out = await voteApi({ action: "reset", pin });
+    if (!out.ok) {
+      return alert(out.error === "pin" ? "관리자 번호가 틀려요"
+        : out.error === "unknown" ? "Apps Script 가 예전 버전이에요.\n새 코드를 붙여넣고 [배포 관리] → 새 버전으로 다시 배포해 주세요."
+        : out.error === "busy" ? "서버가 바빠요. 잠시 후 다시 눌러 주세요." : "실패: " + out.error);
+    }
+    alert("초기화했어요! 투표가 처음부터 다시 열렸어요.");
+    pollStats();
+  } catch (e) { alert("서버 연결 실패"); }
+  finally { btn.disabled = false; }
 };
 // ---------- 사연 수정 (관리자 번호 필요) ----------
 function cacheStories() {
