@@ -145,7 +145,7 @@
         <button class="sub" id="qualityBtn"></button>
       </div>
       <div class="admin">
-        <span>관리자 번호 <input id="pin" type="password" inputmode="numeric" autocomplete="off" /></span>
+        <span><span id="pinLabel">관리자 번호</span> <input id="pin" type="password" autocomplete="off" /></span>
         <span class="live" id="live">참여 – 명</span>
         <span id="state"></span>
         <button id="reopen">투표 다시 열기</button>
@@ -176,6 +176,9 @@
       <p class="hint">주제마다 투표 주소·QR·표·사진이 따로라서, 여러 주제를 동시에 진행해도 섞이지 않아요.</p>
       <label class="frow">주제 제목 <input id="ntTitle" maxlength="40" placeholder="예: 최고의 장기자랑 팀을 뽑아주세요!" /></label>
       <label class="frow">안내 문구 (선택) <input id="ntSub" maxlength="80" placeholder="예: 가장 멋진 팀 하나에 투표해 주세요 (1인 1표)" /></label>
+      <label class="frow">만들기 코드 <input id="ntCode" type="password" autocomplete="off" placeholder="관리자에게 받은 코드" /></label>
+      <label class="frow">주제 비번 (4글자 이상) <input id="ntPin" type="password" autocomplete="new-password" placeholder="이 주제를 관리할 때 쓸 비번" /></label>
+      <label class="frow">주제 비번 확인 <input id="ntPin2" type="password" autocomplete="new-password" /></label>
       <label class="frow">후보 수 <select id="ntCount"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option selected>7</option></select></label>
       <div class="ebtns"><button id="ntCancel">취소</button><button class="ok" id="ntSave">만들기</button></div>
     </div>
@@ -401,22 +404,26 @@ syncSoundBtn();
 // =====================================================================
 //  관리자: 참여 인원 표시, 마감/재개
 // =====================================================================
-$("pin").value = localStorage.getItem("vote.pin") || "";
-$("pin").onchange = () => { localStorage.setItem("vote.pin", $("pin").value.trim()); pollStats(); };
+// 주제 화면에서는 "주제 비번"(또는 관리자 번호)을 써요. 주제마다 따로 기억
+const PIN_I = TOPIC ? "주제 비번이" : "관리자 번호가", PIN_EUL = TOPIC ? "주제 비번을" : "관리자 번호를";
+$("pinLabel").textContent = TOPIC ? "주제 비번" : "관리자 번호";
+$("pin").title = TOPIC ? "이 주제를 만들 때 정한 비번 (관리자 번호도 돼요)" : "";
+$("pin").value = localStorage.getItem(topicKey("vote.pin")) || "";
+$("pin").onchange = () => { localStorage.setItem(topicKey("vote.pin"), $("pin").value.trim()); pollStats(); };
 async function pollStats() {
   if (!VOTE_URL) { $("live").textContent = "VOTE_URL 미설정"; $("state").textContent = "(연습 레이스만 가능)"; return; }
   try {
     const out = await voteApi({ action: "stats", pin: $("pin").value.trim() });
     if (!out.ok) return;
     $("live").textContent = `참여 ${out.total.toLocaleString("ko-KR")}명`;
-    $("state").textContent = (out.open ? "🟢 투표 진행 중" : "🔴 마감됨") + (out.pinError ? " · 관리자 번호가 틀려요" : "");
+    $("state").textContent = (out.open ? "🟢 투표 진행 중" : "🔴 마감됨") + (out.pinError ? ` · ${PIN_I} 틀려요` : "");
   } catch (e) { $("state").textContent = "서버 연결 실패"; }
 }
 setInterval(() => { if ($("setup").classList.contains("show")) pollStats(); }, 4000);
 $("reopen").onclick = async () => {
   try {
     const out = await voteApi({ action: "open", pin: $("pin").value.trim() });
-    if (!out.ok) return alert(out.error === "pin" ? "관리자 번호가 틀려요" : "실패: " + out.error);
+    if (!out.ok) return alert(out.error === "pin" ? `${PIN_I} 틀려요` : "실패: " + out.error);
     pollStats();
   } catch (e) { alert("서버 연결 실패"); }
 };
@@ -424,19 +431,19 @@ $("reopen").onclick = async () => {
 $("resetBtn").onclick = async () => {
   if (!VOTE_URL) return alert("data.js 의 VOTE_URL 이 비어 있어요.");
   const pin = $("pin").value.trim();
-  if (!pin) { $("pin").focus(); return alert("먼저 관리자 번호를 입력해 주세요."); }
+  if (!pin) { $("pin").focus(); return alert(`먼저 ${PIN_EUL} 입력해 주세요.`); }
   const btn = $("resetBtn");
   btn.disabled = true;
   try {
     const now = await voteApi({ action: "stats", pin });
-    if (now.pinError || !now.counts) return alert("관리자 번호가 틀려요");
+    if (now.pinError || !now.counts) return alert(`${PIN_I} 틀려요`);
     const typed = prompt(`지금까지 받은 ${now.total.toLocaleString("ko-KR")}표가 모두 지워지고 투표가 처음부터 다시 열려요.\n` +
       `참가자는 투표 페이지를 새로 열면 다시 투표할 수 있어요.\n\n계속하려면 아래에 "초기화" 라고 입력하세요.`);
     if (typed === null) return;
     if (typed.trim() !== "초기화") return alert("입력이 달라서 취소했어요.");
     const out = await voteApi({ action: "reset", pin });
     if (!out.ok) {
-      return alert(out.error === "pin" ? "관리자 번호가 틀려요"
+      return alert(out.error === "pin" ? `${PIN_I} 틀려요`
         : out.error === "unknown" ? "Apps Script 가 예전 버전이에요.\n새 코드를 붙여넣고 [배포 관리] → 새 버전으로 다시 배포해 주세요."
         : out.error === "busy" ? "서버가 바빠요. 잠시 후 다시 눌러 주세요." : "실패: " + out.error);
     }
@@ -448,7 +455,7 @@ $("resetBtn").onclick = async () => {
 // ---------- 사연 수정 (관리자 번호 필요) ----------
 $("editBtn").onclick = () => {
   if (!VOTE_URL) return alert("data.js 의 VOTE_URL 이 비어 있어요.");
-  if (!$("pin").value.trim()) { $("pin").focus(); return alert("먼저 관리자 번호를 입력해 주세요."); }
+  if (!$("pin").value.trim()) { $("pin").focus(); return alert(`먼저 ${PIN_EUL} 입력해 주세요.`); }
   $("editTitle").textContent = TOPIC ? "✏️ 주제·후보 수정" : "✏️ 사연 수정";
   $("editRows").innerHTML = (TOPIC ? `
     <div class="tfields">
@@ -488,7 +495,7 @@ $("editSave").onclick = async () => {
   try {
     const out = await voteApi(body);
     if (!out.ok) {
-      alert(out.error === "pin" ? "관리자 번호가 틀려요"
+      alert(out.error === "pin" ? `${PIN_I} 틀려요`
         : out.error === "unknown" ? "Apps Script 가 예전 버전이에요. 새 코드를 붙여넣고 [배포 관리 > 수정 > 새 버전]으로 다시 배포해 주세요."
         : out.error === "notopic" ? "이 주제가 서버에 없어요. 삭제된 주제인지 확인해 주세요."
         : "저장 실패: " + out.error);
@@ -545,8 +552,9 @@ async function loadTopics() {
 $("topicSel").onchange = () => { location.href = withTopic("race.html", $("topicSel").value); };
 $("qrBtn").onclick = () => window.open(withTopic("qr.html"), "_blank");
 $("newTopic").onclick = () => {
-  if (!$("pin").value.trim()) { $("pin").focus(); return alert("먼저 관리자 번호를 입력해 주세요."); }
-  $("ntTitle").value = ""; $("ntSub").value = ""; $("ntCount").value = "7";
+  for (const k of ["ntTitle", "ntSub", "ntPin", "ntPin2"]) $(k).value = "";
+  $("ntCode").value = localStorage.getItem("vote.createCode") || "";
+  $("ntCount").value = "7";
   $("newT").classList.add("show");
   $("ntTitle").focus();
 };
@@ -554,18 +562,24 @@ $("ntCancel").onclick = () => $("newT").classList.remove("show");
 $("ntSave").onclick = async () => {
   const title = $("ntTitle").value.trim();
   if (!title) { $("ntTitle").focus(); return alert("주제 제목을 넣어주세요."); }
+  const code = $("ntCode").value.trim(), topicPin = $("ntPin").value.trim();
+  if (!code) { $("ntCode").focus(); return alert("만들기 코드를 넣어주세요."); }
+  if (topicPin.length < 4) { $("ntPin").focus(); return alert("주제 비번은 4글자 이상으로 정해주세요."); }
+  if (topicPin !== $("ntPin2").value.trim()) { $("ntPin2").focus(); return alert("주제 비번 확인이 달라요."); }
   const btn = $("ntSave");
   btn.disabled = true; btn.textContent = "만드는 중…";
   try {
-    const pin = $("pin").value.trim();
-    const out = await voteApi({ action: "createTopic", pin, title, sub: $("ntSub").value.trim(), count: Number($("ntCount").value) });
+    const out = await voteApi({ action: "createTopic", code, topicPin, title, sub: $("ntSub").value.trim(), count: Number($("ntCount").value) });
     if (!out.ok) {
-      return alert(out.error === "pin" ? "관리자 번호가 틀려요"
+      return alert(out.error === "code" ? "만들기 코드가 틀려요"
+        : out.error === "topicPin" ? "주제 비번은 4~30글자로 정해주세요."
         : out.error === "unknown" ? "Apps Script 가 예전 버전이에요.\n새 코드를 붙여넣고 [배포 관리] → 새 버전으로 다시 배포해 주세요."
         : out.error === "full" ? "주제가 너무 많아요. 안 쓰는 주제를 지운 뒤 다시 만들어 주세요."
         : "만들지 못했어요: " + out.error);
     }
-    localStorage.setItem("vote.pin", pin);
+    localStorage.setItem("vote.createCode", code);
+    localStorage.setItem(`vote.pin.${out.topic.id}`, topicPin); // 새 주제 화면에서 바로 쓰도록
+    alert(`"${title}" 주제를 만들었어요!\n주제 비번을 꼭 기억해 두세요. 이 주제의 마감·결과·초기화·수정·삭제에 필요해요.`);
     // 새 주제 화면으로 이동해서 바로 후보 이름 입력
     location.href = withTopic("race.html", out.topic.id) + "#edit";
   } catch (e) { alert("서버 연결 실패"); }
@@ -574,13 +588,13 @@ $("ntSave").onclick = async () => {
 $("delTopic").onclick = async () => {
   if (!TOPIC) return;
   const pin = $("pin").value.trim();
-  if (!pin) { $("pin").focus(); return alert("먼저 관리자 번호를 입력해 주세요."); }
+  if (!pin) { $("pin").focus(); return alert(`먼저 ${PIN_EUL} 입력해 주세요.`); }
   const typed = prompt(`"${EVENT_TITLE}" 주제를 삭제할까요?\n이 주제의 표와 후보 정보가 모두 지워지고 투표 주소도 더 이상 쓸 수 없어요.\n\n계속하려면 "삭제" 라고 입력하세요.`);
   if (typed === null) return;
   if (typed.trim() !== "삭제") return alert("입력이 달라서 취소했어요.");
   try {
     const out = await voteApi({ action: "deleteTopic", pin });
-    if (!out.ok) return alert(out.error === "pin" ? "관리자 번호가 틀려요" : "삭제하지 못했어요: " + out.error);
+    if (!out.ok) return alert(out.error === "pin" ? `${PIN_I} 틀려요` : "삭제하지 못했어요: " + out.error);
     ["vote.faces", "vote.stories", "vote.topic"].forEach((k) => localStorage.removeItem(topicKey(k)));
     alert("삭제했어요.");
     location.href = "race.html";
@@ -805,12 +819,12 @@ $("startReal").onclick = async () => {
   audio();
   const pin = $("pin").value.trim();
   if (!VOTE_URL) return alert("data.js 의 VOTE_URL 이 비어 있어요. 연습만 가능합니다.");
-  if (!pin) return alert("관리자 번호를 먼저 입력해 주세요.");
+  if (!pin) return alert(`${PIN_EUL} 먼저 입력해 주세요.`);
   if (!confirm("투표를 마감하고 결과 발표를 시작할까요?")) return;
   const btn = $("startReal"); btn.disabled = true; btn.textContent = "집계 중…";
   try {
     const c = await voteApi({ action: "close", pin });
-    if (!c.ok) throw new Error(c.error === "pin" ? "관리자 번호가 틀려요" : c.error);
+    if (!c.ok) throw new Error(c.error === "pin" ? `${PIN_I} 틀려요` : c.error);
     await sleep(1500); // 마감 직전에 보낸 표까지 반영되도록 잠깐 대기
     const out = await voteApi({ action: "stats", pin });
     if (!out.ok || !out.counts) throw new Error("득표 수를 받지 못했어요");

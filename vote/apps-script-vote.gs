@@ -5,7 +5,9 @@
  * 1. 구글 드라이브에서 새 구글 시트를 만듭니다. (예: "사연 투표")
  * 2. 상단 메뉴 [확장 프로그램] > [Apps Script] 를 엽니다.
  * 3. 기본 코드를 지우고 이 파일 내용을 전부 붙여넣습니다.
- * 4. ★ 아래 ADMIN_PIN 을 원하는 숫자로 바꾸고 저장합니다. (결과 화면에서 입력하는 관리자 번호)
+ * 4. ★ 아래 ADMIN_PIN 을 원하는 숫자로 바꾸고 저장합니다. (결과 화면에서 입력하는 관리자 번호 = 모든 주제의 마스터 키)
+ *    ★ CREATE_CODE 도 바꿉니다. 다른 사람에게 알려주는 "주제 만들기 코드"예요.
+ *       이 코드로는 새 주제만 만들 수 있고, 각 주제는 만들 때 정한 "주제 비번"으로만 관리됩니다.
  *    이 번호는 공개 저장소에 올리지 말고 Apps Script 편집기에서만 바꾸세요.
  * 5. 편집기 위쪽에서 함수 "setup" 을 골라 [실행] → 권한 승인 → "투표", "투표 요약" 탭이 만들어집니다.
  * 6. [배포] > [새 배포] > 톱니바퀴에서 유형 "웹 앱"
@@ -18,7 +20,7 @@
  *  - 결과 화면에서 [레이스 시작]을 누르면 투표가 자동으로 마감됩니다. (관리자 번호 필요)
  *  - 리허설 후에는 결과 화면의 [🗑️ 투표 초기화] 버튼(관리자 번호 필요)을 누르거나
  *    편집기에서 "resetVotes" 를 실행하면 기록이 지워지고 투표가 다시 열립니다.
- *  - 주제를 여러 개 만들어 동시에 투표할 수 있습니다. 결과 화면의 [➕ 새 주제] (관리자 번호 필요)
+ *  - 주제를 여러 개 만들어 동시에 투표할 수 있습니다. 결과 화면의 [➕ 새 주제] (만들기 코드 + 주제 비번)
  *    주제마다 투표 주소(…/vote/?t=주제코드)·QR·표·사연이 따로이고, 시트에는 "투표_코드", "사연_코드" 탭이 생깁니다.
  *    주소에 ?t= 가 없으면 지금까지 쓰던 기본 주제("투표", "사연" 탭)입니다.
  *  - 사연(이름/제목/내용)은 결과 화면의 [✏️ 사연 수정] 버튼(관리자 번호 필요)이나
@@ -27,7 +29,8 @@
  * ※ 코드를 고친 뒤에는 [배포] > [배포 관리] > 수정(연필) > 버전 "새 버전" 으로 다시 배포해야 반영됩니다.
  */
 
-const ADMIN_PIN = "0000"; // ★ 꼭 바꾸세요
+const ADMIN_PIN = "0000"; // ★ 꼭 바꾸세요 (나만 아는 마스터 키)
+const CREATE_CODE = "1111"; // ★ 꼭 바꾸세요 (다른 사람에게 알려주는 주제 만들기 코드)
 const VOTE_SHEET = "투표";
 const VOTE_HEADERS = ["시간", "사연번호", "기기ID", "회차"];
 const STORY_COUNT = 7; // 기본 주제의 사연 수
@@ -38,7 +41,7 @@ const MAX_TOPICS = 30;
 function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
-    if (d.action === "topics") return json({ ok: true, topics: topics() });
+    if (d.action === "topics") return json({ ok: true, topics: topics().map(pub) });
     if (d.action === "createTopic") return json(createTopic(d));
     const t = topicOf(d);
     if (!t) return json({ ok: false, error: "notopic" });
@@ -73,11 +76,25 @@ const sfx = (t) => (t.id ? "_" + t.id : "");
 function round(t) { return Number(props().getProperty("round" + sfx(t)) || "1"); }
 function isOpen(t) { return props().getProperty("closed" + sfx(t)) !== "1"; }
 const pinOk = (d) => String(d.pin || "") === ADMIN_PIN;
+/** 이 주제를 관리할 수 있나: 관리자 번호(전체) 또는 그 주제의 비번 */
+function canManage(t, d) {
+  if (pinOk(d)) return true;
+  return !!(t.id && t.ph && d.pin && hashPin(t.salt, String(d.pin)) === t.ph);
+}
+function hashPin(salt, pin) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ":" + pin, Utilities.Charset.UTF_8)
+    .map((b) => ((b + 256) % 256).toString(16).padStart(2, "0")).join("");
+}
+/** 화면에 보내는 주제 정보 (비번 해시는 빼고) */
+const pub = (t) => ({ id: t.id, title: t.title, sub: t.sub, count: t.count });
 
 function createTopic(d) {
-  if (!pinOk(d)) return { ok: false, error: "pin" };
+  const code = String(d.code || "");
+  if (code !== CREATE_CODE && code !== ADMIN_PIN) return { ok: false, error: "code" };
   const title = safeText(d.title, 40), sub = safeText(d.sub, 80), count = Number(d.count);
+  const topicPin = String(d.topicPin || "");
   if (!title || !(count >= 2 && count <= 7 && count % 1 === 0)) return { ok: false, error: "invalid" };
+  if (topicPin.length < 4 || topicPin.length > 30) return { ok: false, error: "topicPin" };
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return { ok: false, error: "busy" };
   try {
@@ -85,10 +102,11 @@ function createTopic(d) {
     if (list.length >= MAX_TOPICS) return { ok: false, error: "full" };
     let id;
     do { id = Utilities.getUuid().replace(/[^a-z0-9]/g, "").slice(0, 6); } while (!/^[a-z]/.test(id) || list.some((x) => x.id === id));
-    const t = { id: id, title: title, sub: sub, count: count };
+    const salt = Utilities.getUuid();
+    const t = { id: id, title: title, sub: sub, count: count, salt: salt, ph: hashPin(salt, topicPin) };
     list.push(t);
     saveTopicList(list);
-    return { ok: true, topic: t, topics: list };
+    return { ok: true, topic: pub(t), topics: list.map(pub) };
   } finally {
     lock.releaseLock();
   }
@@ -96,7 +114,7 @@ function createTopic(d) {
 
 /** 주제 삭제: 목록에서 빼고 그 주제의 탭과 설정을 지웁니다 (기본 주제는 삭제 불가) */
 function deleteTopic(t, d) {
-  if (!pinOk(d)) return { ok: false, error: "pin" };
+  if (!canManage(t, d)) return { ok: false, error: "pin" };
   if (!t.id) return { ok: false, error: "main" };
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return { ok: false, error: "busy" };
@@ -110,12 +128,12 @@ function deleteTopic(t, d) {
     lock.releaseLock();
   }
   CacheService.getScriptCache().remove("stories" + sfx(t));
-  return { ok: true, topics: topics() };
+  return { ok: true, topics: topics().map(pub) };
 }
 
 function status(t) {
   const out = { ok: true, open: isOpen(t), round: round(t), stories: readStories(t) };
-  if (t.id) out.topic = t;
+  if (t.id) out.topic = pub(t);
   return out;
 }
 
@@ -140,7 +158,7 @@ function readStories(t) {
 
 /** 결과 화면에서 사연 저장 (관리자 번호 필요). 새 주제는 주제 제목·안내 문구도 함께 */
 function saveStories(t, d) {
-  if (!pinOk(d)) return { ok: false, error: "pin" };
+  if (!canManage(t, d)) return { ok: false, error: "pin" };
   const list = Array.isArray(d.stories) ? d.stories : [];
   const rows = [];
   for (let i = 1; i <= t.count; i++) {
@@ -165,7 +183,7 @@ function saveStories(t, d) {
   }
   CacheService.getScriptCache().remove("stories" + sfx(t));
   const out = { ok: true, stories: readStories(t) };
-  if (t.id) out.topic = t;
+  if (t.id) out.topic = pub(t);
   return out;
 }
 
@@ -239,13 +257,13 @@ function tally(t) {
 function stats(t, d) {
   const n = tally(t);
   const out = { ok: true, total: n.total, open: isOpen(t), round: round(t) };
-  if (pinOk(d)) out.counts = n.counts;
+  if (canManage(t, d)) out.counts = n.counts;
   else if (d.pin) out.pinError = true;
   return out;
 }
 
 function setOpen(t, d, open) {
-  if (!pinOk(d)) return { ok: false, error: "pin" };
+  if (!canManage(t, d)) return { ok: false, error: "pin" };
   if (open) props().deleteProperty("closed" + sfx(t));
   else props().setProperty("closed" + sfx(t), "1");
   return status(t);
@@ -253,7 +271,7 @@ function setOpen(t, d, open) {
 
 /** 결과 화면의 [투표 초기화] 버튼: 그 주제의 기록을 지우고 새 회차로 다시 엽니다 */
 function resetFromScreen(t, d) {
-  if (!pinOk(d)) return { ok: false, error: "pin" };
+  if (!canManage(t, d)) return { ok: false, error: "pin" };
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return { ok: false, error: "busy" };
   try {
