@@ -9,7 +9,7 @@ const EVENT_TITLE = "최고의 사연을 뽑아주세요!";
 const EVENT_SUB = "가장 마음에 드는 사연 하나에 투표해 주세요 (1인\u00a01표)";
 
 // QR에 들어갈 투표 주소
-const VOTE_PAGE_URL = "https://attend.iasis-ministry.org/vote/";
+const VOTE_PAGE_URL = "https://event.beommy.com/vote/";
 
 // vote/apps-script-vote.gs 를 새 구글 시트에 배포한 뒤 …/exec 주소를 넣으세요.
 // 비워두면 투표가 저장되지 않습니다 (race.html 은 '연습' 버튼으로 가짜 데이터 레이스 가능).

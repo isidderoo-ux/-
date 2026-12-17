@@ -10,7 +10,7 @@
 const CHURCH_NAME = "동해교회";
 
 // QR에 들어갈 카드 주소 (출력 후에는 바꾸지 마세요 — 바꾸면 QR을 다시 뽑아야 해요)
-const CARD_URL = "https://attend.iasis-ministry.org/card/";
+const CARD_URL = "https://event.beommy.com/card/";
 
 // 행사 기간 (한국 시간): 2026-11-22(1일차) ~ 2026-12-27(36일차)
 //  · 각 키워드 파일의 1~36번째 줄이 행사 기간에 하루씩 나옵니다 (34일차 = 성탄절).
