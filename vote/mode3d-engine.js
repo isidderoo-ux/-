@@ -4,7 +4,7 @@
 //  · 실시간 순위판, 역전 배너, 이름표, 사건 팝업, 중계 카메라 전환
 //  · 각 모드는 경기장(build), 선수 배치(place), 카메라 위치(shots)만 만들면 됩니다
 import * as THREE from "./lib/three.min.js";
-import { setupQuality, faceSprite, headShadow } from "./mode3d-hq.js?v=20261217hq";
+import { setupQuality, faceSprite, headShadow } from "./mode3d-hq.js?v=20261217hq2";
 export { THREE };
 
 // ---------------------------------------------------------------- 도우미
@@ -94,11 +94,11 @@ export function cheer(s, t, k = 0) {
 }
 
 // 연기·물보라·눈가루 알갱이
-export function makePuffs(scene, n = 200) {
+export function makePuffs(scene, n = 200, { toneMapped = true } = {}) {
   const tex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
   const pool = [];
   for (let k = 0; k < n; k++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false }));
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, toneMapped }));
     s.visible = false; scene.add(s); pool.push({ s, life: 0 });
   }
   return {

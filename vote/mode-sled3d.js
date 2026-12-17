@@ -2,8 +2,8 @@
 //  · 눈 덮인 산꼭대기에서 꼬불꼬불 얼음 코스를 7대가 나란히 내려옵니다
 //  · 커브에서는 코스가 기울어 벽을 타고, 눈사람에 "퍽!" 부딪히면 빙글, "얼음 가속!"으로 치고 나가며
 //  · 실제 득표 순서대로 산 아래 결승 아치를 통과합니다
-import { THREE, registerRace, canvasTex, signTex, mat, rnd, V, makeStick, cheer, makePuffs } from "./mode3d-engine.js?v=20261217hq";
-import { sunDir, addSky, addSun, bumpy, makePeople, shadows } from "./mode3d-hq.js?v=20261217hq";
+import { THREE, registerRace, canvasTex, signTex, mat, rnd, V, makeStick, cheer, makePuffs } from "./mode3d-engine.js?v=20261217hq2";
+import { sunDir, addSky, addSun, bumpy, makePeople, shadows } from "./mode3d-hq.js?v=20261217hq2";
 
 const LW = 2.8, HALF = 13.5, WALL = 17, S0 = 0.035, S1 = 0.95, NS = 700;
 const CTRL = [[-30, 132, 0], [0, 128, 0], [60, 116, 12], [120, 100, -26], [180, 84, 16], [240, 68, -22], [300, 50, 20], [360, 33, -12], [420, 18, 12], [480, 7, 0], [530, 2, 0], [580, 0, 0]];

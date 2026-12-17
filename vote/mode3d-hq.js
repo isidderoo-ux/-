@@ -90,7 +90,7 @@ export function faceTextureHQ(i) {
   });
 }
 export function faceSprite(i, size) {
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: faceTextureHQ(i), toneMapped: false }));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: faceTextureHQ(i), toneMapped: false, alphaTest: 0.5 }));
   s.scale.set(size, size, 1);
   return s;
 }
