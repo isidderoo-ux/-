@@ -3,10 +3,12 @@
 //  · 사연 7개의 제목/내용/이름을 아래 STORIES 에 넣으세요.
 //  · 얼굴 사진은 이 저장소(공개)에 올리지 않습니다.
 //    결과 화면(race.html)을 띄울 노트북에서 직접 사진을 골라 넣으면 그 노트북에만 저장돼요.
+//  · 여기 내용은 "기본 주제"(주소에 ?t= 가 없을 때)입니다.
+//    다른 주제는 결과 화면의 [➕ 새 주제]로 만들고, 사연·제목은 서버에 저장돼요.
 // =====================================================================
 
-const EVENT_TITLE = "최고의 사연을 뽑아주세요!";
-const EVENT_SUB = "가장 마음에 드는 사연 하나에 투표해 주세요 (1인\u00a01표)";
+let EVENT_TITLE = "최고의 사연을 뽑아주세요!";
+let EVENT_SUB = "가장 마음에 드는 사연 하나에 투표해 주세요 (1인\u00a01표)";
 
 // QR에 들어갈 투표 주소
 const VOTE_PAGE_URL = "https://event.beommy.com/vote/";
@@ -41,13 +43,48 @@ const STORIES = [
     text: "초등학교 때 이사 가면서 연락이 끊긴 단짝 친구가 있었어요.\n10년 동안 가끔 생각만 했는데, 올해 같은 회사 신입사원 교육장에서 옆자리에 앉은 사람이 바로 그 친구였어요.\n둘 다 이름표를 보고 동시에 소리 질러서 교육이 잠깐 멈췄답니다." },
 ];
 
+// =====================================================================
+//  주제: 주소의 ?t=코드 로 구분. 없으면 기본 주제(위 STORIES)
+//  주제마다 표·사연·사진·투표 완료 기록이 따로예요.
+// =====================================================================
+const TOPIC = (new URLSearchParams(location.search).get("t") || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
+const topicKey = (k) => (TOPIC ? `${k}.${TOPIC}` : k);   // localStorage 키
+const withTopic = (url, id = TOPIC) => url + (id ? `?t=${id}` : "");
+const COLORS = STORIES.map((s) => s.color);
+const ITEM = TOPIC ? "후보" : "사연";
+let topicInfo = null;
+
+// 후보 수 맞추기 (STORIES 배열 자체를 고쳐서 다른 파일도 같은 배열을 봅니다)
+function setCount(n) {
+  while (STORIES.length > n) STORIES.pop();
+  while (STORIES.length < n) {
+    const id = STORIES.length + 1;
+    STORIES.push({ id, name: `후보 ${id}`, title: "", text: "", color: COLORS[(id - 1) % COLORS.length], photo: "" });
+  }
+}
+// 서버에서 받은 주제 정보 반영. 후보 수가 바뀌었으면 true
+function applyTopic(t) {
+  if (!TOPIC || !t || t.id !== TOPIC) return false;
+  const changed = !topicInfo || topicInfo.count !== t.count;
+  topicInfo = t;
+  EVENT_TITLE = t.title;
+  EVENT_SUB = t.sub || "마음에 드는 후보 하나에 투표해 주세요 (1인\u00a01표)";
+  setCount(t.count);
+  try { localStorage.setItem(topicKey("vote.topic"), JSON.stringify(t)); } catch (e) {}
+  return changed;
+}
+if (TOPIC) {
+  STORIES.length = 0; // 기본 주제의 사연은 쓰지 않음
+  try { applyTopic(JSON.parse(localStorage.getItem(topicKey("vote.topic")) || "null")); } catch (e) {}
+}
+
 // 서버와 주고받는 공통 함수
 async function voteApi(body) {
   if (!VOTE_URL) throw new Error("VOTE_URL 이 설정되지 않았어요");
   const res = await fetch(VOTE_URL, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(body),
+    body: JSON.stringify(TOPIC ? { topic: TOPIC, ...body } : body),
   });
   return res.json();
 }
@@ -67,4 +104,7 @@ function applyStories(list) {
 }
 
 // 지난번에 받아둔 사연을 먼저 보여주기 (서버 응답 오기 전 깜빡임 방지)
-try { applyStories(JSON.parse(localStorage.getItem("vote.stories") || "null")); } catch (e) {}
+try { applyStories(JSON.parse(localStorage.getItem(topicKey("vote.stories")) || "null")); } catch (e) {}
+const cacheStories = () => {
+  try { localStorage.setItem(topicKey("vote.stories"), JSON.stringify(STORIES.map(({ id, name, title, text }) => ({ id, name, title, text })))); } catch (e) {}
+};

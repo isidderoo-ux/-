@@ -156,7 +156,7 @@ function buildWorld() {
   const fan = { bodies, heads, people, ox: LEN / 2, oz: tw / 2 + 6 };
 
   // 전광판 (빛 번짐)
-  const boardTex = canvasTex(1024, 270, (g, w, h) => { g.fillStyle = "#020617"; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 4) { g.fillStyle = "rgba(255,255,255,.03)"; g.fillRect(0, y, w, 1); } g.fillStyle = "#fde047"; g.font = "110px Jua, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("🏃 사연 장애물 달리기", w / 2, h / 2 + 6); });
+  const boardTex = canvasTex(1024, 270, (g, w, h) => { g.fillStyle = "#020617"; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 4) { g.fillStyle = "rgba(255,255,255,.03)"; g.fillRect(0, y, w, 1); } g.fillStyle = "#fde047"; g.font = "110px Jua, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(`🏃 ${ITEM} 장애물 달리기`, w / 2, h / 2 + 6); });
   const screen = new THREE.MeshBasicMaterial({ map: boardTex, toneMapped: false });
   const frameM = mat(0x18181b, 0.5, 0.6);
   const board = new THREE.Mesh(new THREE.BoxGeometry(34, 9, 0.6), [frameM, frameM, frameM, frameM, frameM, screen]);
@@ -527,7 +527,7 @@ function drawHUD(dt) {
   ctx.fillStyle = "rgba(255,255,255,.2)"; roundRect(ctx, W / 2 - 240, 64, 480, 12, 6); ctx.fill();
   ctx.fillStyle = "#4ade80"; roundRect(ctx, W / 2 - 240, 64, Math.max(12, 480 * Math.min(1, Math.max(0, st.t) / RACE_SECONDS)), 12, 6); ctx.fill();
   ctx.fillStyle = "#fff"; ctx.font = "30px Jua"; ctx.textAlign = "center";
-  ctx.fillText(st.phase === "race" ? `🏃 사연 장애물 달리기 · ${left.toFixed(1)}초` : st.phase === "count" ? "🏃 사연 장애물 달리기 · 준비" : "🏁 결승!", W / 2, 44);
+  ctx.fillText(st.phase === "race" ? `🏃 ${ITEM} 장애물 달리기 · ${left.toFixed(1)}초` : st.phase === "count" ? `🏃 ${ITEM} 장애물 달리기 · 준비` : "🏁 결승!", W / 2, 44);
   if (st.phase === "count" && st.t > -3) {
     const c = Math.ceil(-st.t), frac = (-st.t) % 1;
     ctx.save(); ctx.translate(W / 2 + 120, H / 2); ctx.scale(1 + frac * .5, 1 + frac * .5); bigText(ctx, c, 0, 0, 240, "#fde047", 18); ctx.restore();

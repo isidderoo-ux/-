@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex" />
   <title>사연 투표</title>
   <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
-  <script src="data.js?v=20261216d"></script>
+  <script src="data.js?v=20261217tp"></script>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; background: #fff7ed; font-family: system-ui, -apple-system, sans-serif; color: #1f2937; -webkit-tap-highlight-color: transparent; }
@@ -41,6 +41,7 @@
     .done h2 { font-family: "Jua", sans-serif; font-weight: 400; font-size: 32px; margin: 8px 0; }
     .done p { font-size: 16px; color: #4b5563; line-height: 1.6; word-break: keep-all; margin: 6px 0; }
     .done .chosen { display: inline-block; margin-top: 14px; padding: 10px 18px; border-radius: 999px; color: #fff; font-family: "Jua", sans-serif; font-size: 19px; }
+    .wait { text-align: center; color: #9ca3af; padding: 40px 0; }
     @keyframes pop { 0% { transform: scale(.3); } 70% { transform: scale(1.15); } 100% { transform: scale(1); } }
   </style>
 </head>
@@ -52,7 +53,7 @@
   <main id="list"></main>
   <div class="bar" id="bar">
     <p class="msg" id="msg"></p>
-    <button id="send">이 사연에 투표하기</button>
+    <button id="send">투표하기</button>
   </div>
   <div class="done" id="done">
     <div>
@@ -64,8 +65,12 @@
   </div>
 <script>
   const $ = (id) => document.getElementById(id);
-  $("title").textContent = EVENT_TITLE;
-  $("sub").textContent = EVENT_SUB;
+  function renderHead() {
+    $("title").textContent = EVENT_TITLE;
+    $("sub").textContent = EVENT_SUB;
+    document.title = EVENT_TITLE;
+  }
+  renderHead();
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   function getDevice() {
@@ -78,7 +83,7 @@
     }
     return device;
   }
-  const saved = () => { try { return JSON.parse(localStorage.getItem("vote.done") || "null"); } catch (e) { return null; } };
+  const saved = () => { try { return JSON.parse(localStorage.getItem(topicKey("vote.done")) || "null"); } catch (e) { return null; } };
 
   let selected = null;
   function renderList() {
@@ -88,20 +93,20 @@
     el.className = "card";
     el.style.setProperty("--c", s.color);
     el.innerHTML = `
-      <div class="top"><div class="num">${s.id}</div><div><h2>${esc(s.title)}</h2><div class="by">${esc(s.name)}</div></div></div>
-      <p class="text clip">${esc(s.text)}</p>
+      <div class="top"><div class="num">${s.id}</div><div><h2>${esc(s.title || s.name)}</h2><div class="by">${s.title ? esc(s.name) : ""}</div></div></div>
+      ${s.text ? `<p class="text clip">${esc(s.text)}</p>` : ""}
       <button class="more" style="display:none">더 보기 ▾</button>
-      <button class="pick">이 사연 선택</button>`;
+      <button class="pick">이 ${ITEM} 선택</button>`;
     $("list").appendChild(el);
     const text = el.querySelector(".text"), more = el.querySelector(".more");
-    requestAnimationFrame(() => { if (text.scrollHeight > text.clientHeight + 2) more.style.display = "block"; });
+    requestAnimationFrame(() => { if (text && text.scrollHeight > text.clientHeight + 2) more.style.display = "block"; });
     more.onclick = () => { const c = text.classList.toggle("clip"); more.textContent = c ? "더 보기 ▾" : "접기 ▴"; };
     const pick = () => {
       selected = s;
       document.querySelectorAll(".card").forEach((c) => c.classList.toggle("sel", c === el));
       el.querySelectorAll(".pick")[0].textContent = "✔ 선택됨";
-      document.querySelectorAll(".card:not(.sel) .pick").forEach((b) => (b.textContent = "이 사연 선택"));
-      if (!$("send").disabled) $("send").textContent = `${s.id}번 사연에 투표하기`;
+      document.querySelectorAll(".card:not(.sel) .pick").forEach((b) => (b.textContent = `이 ${ITEM} 선택`));
+      if (!$("send").disabled) $("send").textContent = `${s.id}번 ${ITEM}에 투표하기`;
       $("msg").textContent = "";
       if (!$("done").classList.contains("show")) $("bar").classList.add("show");
     };
@@ -110,14 +115,19 @@
   });
   }
   renderList();
+  if (TOPIC && !topicInfo) $("list").innerHTML = '<p class="wait" id="wait">불러오는 중…</p>';
 
   function showDone(storyId, kind) {
     const s = STORIES.find((x) => x.id === storyId);
+    if (kind === "gone") {
+      $("doneIcon").textContent = "🤔"; $("doneTitle").textContent = "없는 투표예요";
+      $("doneText").innerHTML = "주소(QR)를 다시 확인해 주세요.";
+    }
     if (kind === "closed") {
       $("doneIcon").textContent = "⏰"; $("doneTitle").textContent = "투표가 마감되었어요";
       $("doneText").innerHTML = "앞 화면에서 결과 레이스를 함께 봐 주세요!";
     }
-    if (s) { const c = $("chosen"); c.style.display = "inline-block"; c.style.background = s.color; c.textContent = `내 선택: ${s.id}번 ${s.title}`; }
+    if (s) { const c = $("chosen"); c.style.display = "inline-block"; c.style.background = s.color; c.textContent = `내 선택: ${s.id}번 ${s.title || s.name}`; }
     $("done").classList.add("show");
     $("bar").classList.remove("show");
   }
@@ -133,7 +143,7 @@
       try {
         const out = await voteApi({ action: "vote", story: selected.id, device: getDevice() });
         if (out.ok) {
-          try { localStorage.setItem("vote.done", JSON.stringify({ story: out.story, round: out.round })); } catch (e) {}
+          try { localStorage.setItem(topicKey("vote.done"), JSON.stringify({ story: out.story, round: out.round })); } catch (e) {}
           return showDone(out.story);
         }
         if (out.error === "closed") return showDone(null, "closed");
@@ -142,7 +152,7 @@
       btn.textContent = `다시 시도하는 중… (${i + 1})`;
       await sleep(800 + Math.random() * 1500 * (i + 1));
     }
-    btn.disabled = false; btn.textContent = `${selected.id}번 사연에 투표하기`;
+    btn.disabled = false; btn.textContent = `${selected.id}번 ${ITEM}에 투표하기`;
     $("msg").textContent = "전송에 실패했어요. 잠시 후 다시 눌러주세요.";
   };
 
@@ -153,18 +163,27 @@
     if (!VOTE_URL) return;
     try {
       const st = await voteApi({ action: "status" });
-      if (!st.ok) return;
+      if (!st.ok) { if (st.error === "notopic") showDone(null, "gone"); return; }
+      // 주제 제목·후보 수 반영 (처음 여는 폰은 여기서 목록이 그려져요)
+      if (TOPIC && st.topic) {
+        const fresh = !topicInfo;
+        applyTopic(st.topic);
+        renderHead();
+        if (fresh) renderList();
+      }
       // 관리자가 결과 화면에서 고친 최신 사연 반영
       if (st.stories) {
-        try { localStorage.setItem("vote.stories", JSON.stringify(st.stories)); } catch (e) {}
+        try { localStorage.setItem(topicKey("vote.stories"), JSON.stringify(st.stories)); } catch (e) {}
         if (applyStories(st.stories)) {
           renderList();
           if (prev && $("done").classList.contains("show")) showDone(prev.story);
         }
       }
-      if (prev && prev.round !== st.round) { localStorage.removeItem("vote.done"); location.reload(); return; }
+      if (prev && prev.round !== st.round) { localStorage.removeItem(topicKey("vote.done")); location.reload(); return; }
       if (!prev && !st.open) showDone(null, "closed");
-    } catch (e) {}
+    } catch (e) {
+      if ($("wait")) $("wait").textContent = "연결이 잘 안 돼요. 잠시 후 새로고침해 주세요.";
+    }
   })();
 </script>
 </body>

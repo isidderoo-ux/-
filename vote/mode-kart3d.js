@@ -157,7 +157,7 @@ function buildWorld() {
   const gm = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6 });
   for (const side of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 1), gm); post.position.set(0, 5, side * (TW / 2 + 2.2)); post.castShadow = true; gate.add(post); }
   const banner = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.6, TW + 5.4), [gm, gm, gm, gm,
-    new THREE.MeshStandardMaterial({ map: canvasTex(1024, 128, (g, w, h) => { g.fillStyle = "#111827"; g.fillRect(0, 0, w, h); for (let k = 0; k < 32; k++) { g.fillStyle = k % 2 ? "#fff" : "#111"; g.fillRect(k * 32, 0, 32, 16); g.fillStyle = k % 2 ? "#111" : "#fff"; g.fillRect(k * 32, h - 16, 32, 16); } g.fillStyle = "#fde047"; g.font = "64px Jua, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("FINISH · 사연 카트 레이스", w / 2, h / 2 + 4); }) }),
+    new THREE.MeshStandardMaterial({ map: canvasTex(1024, 128, (g, w, h) => { g.fillStyle = "#111827"; g.fillRect(0, 0, w, h); for (let k = 0; k < 32; k++) { g.fillStyle = k % 2 ? "#fff" : "#111"; g.fillRect(k * 32, 0, 32, 16); g.fillStyle = k % 2 ? "#111" : "#fff"; g.fillRect(k * 32, h - 16, 32, 16); } g.fillStyle = "#fde047"; g.font = "64px Jua, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(`FINISH · ${ITEM} 카트 레이스`, w / 2, h / 2 + 4); }) }),
     new THREE.MeshStandardMaterial({ map: canvasTex(1024, 128, (g, w, h) => { g.fillStyle = "#111827"; g.fillRect(0, 0, w, h); g.fillStyle = "#fde047"; g.font = "64px Jua, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("🏁 START", w / 2, h / 2 + 4); }) }),
   ]);
   banner.position.set(0, 9.5, 0); banner.castShadow = true; gate.add(banner);
@@ -480,7 +480,7 @@ function drawHUD(dt) {
   ctx.fillStyle = "rgba(255,255,255,.2)"; roundRect(ctx, W / 2 - 230, 64, 460, 12, 6); ctx.fill();
   ctx.fillStyle = "#4ade80"; roundRect(ctx, W / 2 - 230, 64, Math.max(12, 460 * Math.min(1, Math.max(0, st.t) / RACE_SECONDS)), 12, 6); ctx.fill();
   ctx.fillStyle = "#fff"; ctx.font = "30px Jua"; ctx.textAlign = "center";
-  ctx.fillText(st.phase === "race" ? `🏁 사연 카트 레이스 · ${left.toFixed(1)}초` : st.phase === "count" ? "🏁 사연 카트 레이스 · 준비" : "🏁 결승!", W / 2, 44);
+  ctx.fillText(st.phase === "race" ? `🏁 ${ITEM} 카트 레이스 · ${left.toFixed(1)}초` : st.phase === "count" ? `🏁 ${ITEM} 카트 레이스 · 준비` : "🏁 결승!", W / 2, 44);
 
   // 출발 신호등
   if (st.phase === "count" || (st.phase === "race" && st.t < 0.8)) {

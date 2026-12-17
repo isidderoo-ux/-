@@ -7,7 +7,7 @@
   <title>사연 투표 QR</title>
   <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-  <script src="data.js?v=20261216c"></script>
+  <script src="data.js?v=20261217tp"></script>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; }
     body { font-family: "Jua", system-ui, sans-serif; color: #fff; background: radial-gradient(circle at 30% 20%, #fb923c, #db2777 60%, #7c3aed);
@@ -39,15 +39,26 @@
     <div class="closed" id="closed">⏰ 투표 마감!</div>
     <div class="runners" id="runners"></div>
   </div>
-  <a class="go" href="race.html">결과 레이스 화면 →</a>
+  <a class="go" id="goRace" href="race.html">결과 레이스 화면 →</a>
 <script>
-  document.getElementById("title").textContent = EVENT_TITLE;
-  new QRCode(document.getElementById("qr"), { text: VOTE_PAGE_URL, width: 800, height: 800, correctLevel: QRCode.CorrectLevel.M });
-  STORIES.forEach((s, i) => {
-    const el = document.createElement("span");
-    el.style.background = s.color; el.style.animationDelay = (i * 0.12) + "s"; el.textContent = s.id;
-    document.getElementById("runners").appendChild(el);
-  });
+  document.getElementById("goRace").href = withTopic("race.html");
+  new QRCode(document.getElementById("qr"), { text: withTopic(VOTE_PAGE_URL), width: 800, height: 800, correctLevel: QRCode.CorrectLevel.M });
+  function renderHead() {
+    document.getElementById("title").textContent = EVENT_TITLE;
+    document.title = EVENT_TITLE + " QR";
+    const box = document.getElementById("runners"); box.innerHTML = "";
+    STORIES.forEach((s, i) => {
+      const el = document.createElement("span");
+      el.style.background = s.color; el.style.animationDelay = (i * 0.12) + "s"; el.textContent = s.id;
+      box.appendChild(el);
+    });
+  }
+  renderHead();
+  // 주제 화면이면 서버에서 제목·후보 수를 받아옴
+  if (TOPIC && VOTE_URL) voteApi({ action: "status" }).then((st) => {
+    if (st.ok && st.topic) { applyTopic(st.topic); renderHead(); }
+    else if (st.error === "notopic") document.getElementById("title").textContent = "없는 주제예요 (주소 확인)";
+  }).catch(() => {});
   let last = 0;
   async function load() {
     if (!VOTE_URL) return;

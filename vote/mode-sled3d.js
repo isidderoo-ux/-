@@ -277,7 +277,7 @@ const shots = {
 };
 
 registerRace({
-  key: "sled3d", label3: "🛷 3D 눈썰매", desc: "고화질! 눈 덮인 산을 쌩쌩 내려와요", hq: true, icon: "🛷", title: "사연 눈썰매",
+  key: "sled3d", label3: "🛷 3D 눈썰매", desc: "고화질! 눈 덮인 산을 쌩쌩 내려와요", hq: true, icon: "🛷", title: `${ITEM} 눈썰매`,
   build, reset, place, shots,
   startShot: "start", startLen: 2.0, firstShot: "chase", finishShot: "finish", shotCycle: ["chase", "front", "heli", "side"],
   label: (w, st, i) => { return at(uOf(st.p[i]), laneO(i), 6.3); },

@@ -90,11 +90,11 @@ function drawRunner(i, x, foot, phase, run, rankTxt, glow) {
 }
 
 // 상단: 실시간 순위 띠 (자리 바뀜이 부드럽게 보이도록)
-const slots = STORIES.map((_, i) => i);
+const slots = []; // 시작할 때 후보 수만큼 채움 (주제마다 후보 수가 달라요)
 function drawHUD(st) {
   ctx.textBaseline = "middle";
   ctx.font = "44px Jua"; ctx.textAlign = "left"; ctx.fillStyle = "#fff";
-  ctx.fillText("🏁 사연 레이스", 30, 44);
+  ctx.fillText(`🏁 ${ITEM} 레이스`, 30, 44);
   // 남은 시간
   const left = Math.max(0, RACE_SECONDS - st.t);
   ctx.textAlign = "right"; ctx.font = "44px Jua";

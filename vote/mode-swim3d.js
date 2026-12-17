@@ -93,7 +93,7 @@ function build(scene, camera, renderer, quality) {
   const stand = makeStand(PL + 20, { rows: 7 });
   stand.group.position.set(PL / 2, 0, PW / 2 + 15); scene.add(stand.group);
   const frameM = mat(0x18181b, 0.5, 0.6);
-  const screen = new THREE.MeshBasicMaterial({ map: signTex("🏊 사연 수영 대회", { size: 130 }), toneMapped: false });
+  const screen = new THREE.MeshBasicMaterial({ map: signTex(`🏊 ${ITEM} 수영 대회`, { size: 130 }), toneMapped: false });
   const board = new THREE.Mesh(new THREE.BoxGeometry(30, 7, 0.5), [frameM, frameM, frameM, frameM, screen, frameM]);
   board.position.set(PL + 24, 9, 0); board.rotation.y = -Math.PI / 2; board.castShadow = true; scene.add(board);
   for (const z of [-10, 10]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.6, 9, 0.6), frameM); pl.position.set(PL + 24.4, 4.5, z); pl.castShadow = true; scene.add(pl); }
@@ -216,7 +216,7 @@ const shots = {
 const fogAir = new THREE.Color(0xaec4da), fogWater = new THREE.Color(0x0e7490);
 
 registerRace({
-  key: "swim3d", label3: "🏊 3D 수영 대회", desc: "고화질! 풍덩! 왕복 자유형 승부", hq: true, icon: "🏊", title: "사연 수영 대회",
+  key: "swim3d", label3: "🏊 3D 수영 대회", desc: "고화질! 풍덩! 왕복 자유형 승부", hq: true, icon: "🏊", title: `${ITEM} 수영 대회`,
   build, reset, place, shots,
   startShot: "blocks", startLen: 1.8, firstShot: "side", finishShot: "finish", shotCycle: ["side", "over", "under", "front"],
   label: (w, st, i) => { const p = w.swimmers[i].root.position; return V(p.x, Math.max(0, p.y) + 3.6, p.z); },
