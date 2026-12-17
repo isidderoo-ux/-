@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>랜덤 뽑기</title>
+  <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #111827; font-family: "Jua", system-ui, sans-serif; color: #fff; }
+    button { font-family: inherit; cursor: pointer; }
+    .screen { position: fixed; inset: 0; display: none; }
+    .screen.show { display: flex; }
+    #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; }
+
+    /* ---------- 준비 ---------- */
+    #setup { background: radial-gradient(circle at 50% 0%, #22c55e, #0e7490 55%, #1e1b4b); align-items: flex-start; justify-content: center; overflow-y: auto; }
+    .wrap { width: min(900px, 94vw); padding: 4vh 0; text-align: center; }
+    h1 { font-weight: 400; font-size: clamp(36px, 4.6vw, 72px); margin: 0; text-shadow: 0 4px 14px rgba(0,0,0,.3); }
+    .info { font-size: clamp(16px, 1.6vw, 22px); margin: 6px 0 3vh; opacity: .95; }
+    .card { background: rgba(255,255,255,.14); border-radius: 20px; padding: 18px; text-align: left; }
+    .card label { display: block; font-size: 19px; margin: 0 0 6px; }
+    .card textarea, .card input, .card select { width: 100%; box-sizing: border-box; border: 0; border-radius: 12px; padding: 12px 14px; font-size: 18px;
+      font-family: system-ui, sans-serif; color: #111827; }
+    .card textarea { min-height: 260px; resize: vertical; line-height: 1.5; }
+    .row { display: flex; gap: 14px; margin-top: 14px; flex-wrap: wrap; }
+    .row > div { flex: 1; min-width: 200px; }
+    .cnt { font-family: system-ui, sans-serif; font-size: 14px; opacity: .9; margin-top: 6px; }
+    .ctrl { margin-top: 3vh; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; align-items: center; }
+    .main { border: 0; border-radius: 999px; padding: 18px 44px; font-size: clamp(22px, 2.2vw, 32px); color: #14532d; background: #fde047;
+      box-shadow: 0 6px 0 #ca8a04, 0 10px 24px rgba(0,0,0,.3); }
+    .main:active { transform: translateY(4px); box-shadow: 0 2px 0 #ca8a04; }
+    .sub { border: 3px solid rgba(255,255,255,.6); background: transparent; color: #fff; border-radius: 999px; padding: 12px 22px; font-size: 18px; }
+    a.back { color: rgba(255,255,255,.75); font-family: system-ui, sans-serif; font-size: 14px; }
+
+    /* ---------- 뽑기 무대 ---------- */
+    #stage { flex-direction: column; background: radial-gradient(circle at 50% 30%, #312e81, #0b1020 75%); padding: 2.2vh 2vw 2vh; box-sizing: border-box; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 2vw; }
+    .top h2 { font-weight: 400; font-size: 4.2vh; margin: 0; text-shadow: 0 3px 10px rgba(0,0,0,.4); }
+    .left { font-size: 3.6vh; background: rgba(255,255,255,.12); padding: .6vh 1.6vw; border-radius: 999px; white-space: nowrap; }
+    .left b { color: #fde047; font-weight: 400; }
+    .grid { flex: 1; display: grid; gap: 1.2vh 1vw; margin-top: 2vh; align-content: center; }
+    .nm { position: relative; display: flex; align-items: center; justify-content: center; text-align: center; border-radius: 1.6vh; padding: .6vh .6vw;
+      background: var(--c); color: #fff; box-shadow: 0 .6vh 0 rgba(0,0,0,.25); transition: transform .25s, opacity .5s, filter .5s, background .5s;
+      overflow-wrap: anywhere; line-height: 1.1; text-shadow: 0 2px 4px rgba(0,0,0,.35); }
+    .nm.hot { transform: scale(1.12); box-shadow: 0 0 0 .6vh #fde047, 0 1vh 3vh rgba(0,0,0,.5); z-index: 2; }
+    .nm.shake { animation: shake .12s linear infinite; }
+    .nm.out { opacity: .28; filter: grayscale(1); transform: scale(.86); background: #374151; text-decoration: line-through; text-decoration-thickness: .08em; }
+    .nm.out::after { content: "✕"; position: absolute; top: .3vh; right: .6vw; font-size: .7em; color: #f87171; text-decoration: none; }
+    .nm.pop { animation: pop .45s ease; }
+    .nm.win { background: linear-gradient(#fde047, #f59e0b); color: #7c2d12; text-shadow: none; box-shadow: 0 0 0 .5vh #fff, 0 0 5vh #fde047; animation: glow 1s ease-in-out infinite; }
+    @keyframes shake { 25% { transform: scale(1.12) rotate(-2deg); } 75% { transform: scale(1.12) rotate(2deg); } }
+    @keyframes pop { 0% { transform: scale(1.2); } 40% { transform: scale(.7); } 100% { transform: scale(.86); } }
+    @keyframes glow { 50% { box-shadow: 0 0 0 .5vh #fff, 0 0 9vh #fde047; } }
+    .banner { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.6); opacity: 0; pointer-events: none; z-index: 40;
+      font-size: 9vh; color: #fde047; text-shadow: 0 .6vh 0 #b45309, 0 1vh 4vh rgba(0,0,0,.6); white-space: nowrap; transition: transform .35s, opacity .35s; }
+    .banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    .bottom { display: flex; justify-content: center; gap: 12px; min-height: 9vh; align-items: center; }
+    .go { border: 0; border-radius: 999px; padding: 1.8vh 5vw; font-size: 4.4vh; color: #111827; background: linear-gradient(#fde047, #f59e0b);
+      box-shadow: 0 1vh 0 #b45309, 0 2vh 4vh rgba(0,0,0,.45); animation: goPulse 1.2s ease-in-out infinite; }
+    @keyframes goPulse { 50% { transform: scale(1.06); } }
+    .bottom .sub { font-size: 2.2vh; padding: 1vh 2vw; }
+    .hint { font-size: 1.8vh; opacity: .8; font-family: system-ui, sans-serif; }
+    /* 당첨 발표 */
+    #win { position: fixed; inset: 0; z-index: 30; background: rgba(2,6,23,.95); flex-direction: column; align-items: center; justify-content: center; gap: 4vh; }
+    #win h3 { font-weight: 400; font-size: 6vh; margin: 0; color: #fde047; }
+    .winners { display: flex; flex-wrap: wrap; gap: 2.4vh 2vw; justify-content: center; max-width: 92vw; }
+    .winners div { background: linear-gradient(#fde047, #f59e0b); color: #7c2d12; border-radius: 3vh; padding: 3vh 4vw; font-size: 10vh; line-height: 1;
+      box-shadow: 0 1.2vh 0 #b45309, 0 0 8vh rgba(253,224,71,.6); animation: winIn .7s cubic-bezier(.2, 1.6, .4, 1) both; }
+    .winners.many div { font-size: 6vh; padding: 2.2vh 3vw; }
+    @keyframes winIn { 0% { transform: scale(.2) rotate(-8deg); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+  </style>
+</head>
+<body>
+  <canvas id="fx"></canvas>
+
+  <div class="screen show" id="setup">
+    <div class="wrap">
+      <h1>🎲 랜덤 뽑기</h1>
+      <div class="info">이름을 넣고 시작하면, 한 명씩 탈락하고 마지막에 남은 사람이 당첨!</div>
+      <div class="card">
+        <label for="names">이름 (한 줄에 한 명)</label>
+        <textarea id="names" placeholder="김하늘&#10;이도윤&#10;박서연&#10;…"></textarea>
+        <div class="cnt" id="cnt"></div>
+        <div class="row">
+          <div><label for="title">화면 제목</label><input id="title" maxlength="30" /></div>
+          <div><label for="winN">당첨 인원</label><select id="winN"></select></div>
+        </div>
+      </div>
+      <div class="ctrl">
+        <button class="main" id="ready">🎲 뽑기 준비!</button>
+        <button class="sub" id="shuffle">🔀 순서 섞기</button>
+        <button class="sub" id="fs">⛶ 전체 화면</button>
+        <button class="sub" id="snd"></button>
+      </div>
+      <p><a class="back" href="race.html">← 투표 결과 발표 화면으로</a></p>
+    </div>
+  </div>
+
+  <div class="screen" id="stage">
+    <div class="top"><h2 id="stTitle"></h2><div class="left" id="left"></div></div>
+    <div class="grid" id="grid"></div>
+    <div class="bottom" id="bottom"></div>
+  </div>
+  <div class="banner" id="banner"></div>
+
+  <div class="screen" id="win">
+    <h3 id="winTitle">🎉 당첨! 🎉</h3>
+    <div class="winners" id="winners"></div>
+    <div class="bottom">
+      <button class="sub" id="again">↺ 같은 명단으로 다시</button>
+      <button class="sub" id="without">➖ 당첨자 빼고 한 번 더</button>
+      <button class="sub" id="home">처음 화면</button>
+    </div>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#0ea5e9", "#6366f1", "#d946ef", "#14b8a6", "#f43f5e", "#84cc16"];
+const MAX = 60;
+
+// ---------- 공정한 난수 (브라우저 암호용 난수) ----------
+function randInt(n) {
+  const lim = Math.floor(4294967296 / n) * n, a = new Uint32Array(1);
+  do crypto.getRandomValues(a); while (a[0] >= lim);
+  return a[0] % n;
+}
+function shuffled(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = randInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+// ---------- 준비 화면 (이 컴퓨터에 저장) ----------
+const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+$("names").value = store.get("draw.names", "");
+$("title").value = store.get("draw.title", "오늘의 행운의 주인공은?");
+let soundOn = store.get("vote.sound", "on") !== "off";
+const syncSnd = () => ($("snd").textContent = soundOn ? "🔊 소리 켜짐" : "🔇 소리 꺼짐");
+syncSnd();
+$("snd").onclick = () => { soundOn = !soundOn; store.set("vote.sound", soundOn ? "on" : "off"); syncSnd(); };
+$("fs").onclick = () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); };
+
+function readNames() {
+  const seen = new Set(), out = [];
+  for (const raw of $("names").value.split(/\r?\n/)) {
+    const n = raw.trim().slice(0, 20);
+    if (n && !seen.has(n)) { seen.add(n); out.push(n); }
+  }
+  return out;
+}
+function syncCount() {
+  const names = readNames();
+  const keep = Number($("winN").value || store.get("draw.winN", "1"));
+  const maxW = Math.max(1, Math.min(10, names.length - 1));
+  $("winN").innerHTML = Array.from({ length: maxW }, (_, i) => `<option value="${i + 1}">${i + 1}명</option>`).join("");
+  $("winN").value = String(Math.min(keep, maxW));
+  $("cnt").textContent = names.length > MAX ? `${names.length}명 — 한 번에 ${MAX}명까지 넣을 수 있어요` : `${names.length}명` + (names.length < 2 ? " (2명 이상 넣어주세요)" : "");
+}
+$("names").oninput = () => { store.set("draw.names", $("names").value); syncCount(); };
+$("title").oninput = () => store.set("draw.title", $("title").value);
+$("winN").onchange = () => store.set("draw.winN", $("winN").value);
+$("shuffle").onclick = () => { $("names").value = shuffled(readNames()).join("\n"); $("names").oninput(); };
+syncCount();
+
+// ---------- 소리 (Web Audio로 합성) ----------
+let ac = null;
+function audio() { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume(); return ac; }
+function tone(freq, dur, type = "square", vol = .12, when = 0, slide = 0) {
+  if (!soundOn) return;
+  const a = audio(), t = a.currentTime + when, o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + .02);
+}
+const sfx = {
+  tick: (k) => tone(500 + k * 25, .05, "square", .06),
+  out: () => tone(320, .22, "sawtooth", .08, 0, 120),
+  drum: () => { for (let i = 0; i < 10; i++) tone(90 + (i % 2) * 20, .06, "triangle", .2, i * .08); },
+  win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i === 5 ? .6 : .16, "square", .12, i * .14)),
+};
+
+// ---------- 뽑기 ----------
+let names = [], cards = [], running = false, plan = null;
+function layout(n) {
+  // 화면 비율에 맞게 열 수 정하기
+  const ratio = innerWidth / Math.max(1, innerHeight * 0.72);
+  const cols = Math.max(2, Math.min(10, Math.round(Math.sqrt(n * ratio * 0.55))));
+  const rows = Math.ceil(n / cols);
+  const grid = $("grid");
+  grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  const h = Math.min(16, 62 / rows);
+  grid.style.gridAutoRows = `${h}vh`;
+  cards.forEach((c) => (c.style.fontSize = `${Math.min(h * 0.42, 34 / cols + 1.2)}vh`));
+}
+function showStage(list) {
+  names = list;
+  $("stTitle").textContent = $("title").value.trim() || "랜덤 뽑기";
+  const grid = $("grid"); grid.innerHTML = "";
+  cards = names.map((n, i) => {
+    const el = document.createElement("div");
+    el.className = "nm"; el.style.setProperty("--c", COLORS[i % COLORS.length]); el.textContent = n;
+    grid.appendChild(el);
+    return el;
+  });
+  $("setup").classList.remove("show"); $("win").classList.remove("show"); $("stage").classList.add("show");
+  layout(names.length);
+  setLeft(names.length);
+  $("bottom").innerHTML = `<button class="go" id="go">▶ 시작!</button><button class="sub" id="back">← 명단 고치기</button><span class="hint">스페이스바·엔터로도 시작</span>`;
+  $("go").onclick = start;
+  $("back").onclick = home;
+  running = false;
+}
+function setLeft(n) { $("left").innerHTML = `남은 사람 <b>${n}</b>명 · 당첨 ${plan ? plan.winN : $("winN").value}명`; }
+function banner(text, ms = 1300) {
+  const b = $("banner"); b.textContent = text; b.classList.add("show");
+  return sleep(ms).then(() => b.classList.remove("show"));
+}
+
+async function start() {
+  if (running) return;
+  running = true; audio();
+  $("bottom").innerHTML = "";
+  const winN = Number($("winN").value);
+  // 먼저 당첨자를 공정하게 정하고, 나머지는 탈락 순서를 섞기
+  const order = shuffled(names.map((_, i) => i));
+  plan = { winN, winners: order.slice(0, winN), outs: order.slice(winN) };
+  setLeft(names.length);
+  await banner("🎲 뽑기 시작!", 1100);
+  let alive = names.map((_, i) => i);
+  const total = plan.outs.length;
+  for (let k = 0; k < total; k++) {
+    const victim = plan.outs[k], leftAfter = alive.length - 1;
+    const tense = leftAfter - winN; // 이 사람이 빠진 뒤에 더 빠질 사람 수
+    // 앞쪽은 빠르게, 끝으로 갈수록 천천히. 스포트라이트가 여러 명을 훑은 뒤 한 명이 탈락
+    const hops = tense <= 2 ? 8 + (2 - tense) * 2 : tense <= 6 ? 4 : 2;
+    const hopMs = tense <= 2 ? 120 + (2 - tense) * 30 : tense <= 6 ? 100 : 60;
+    if (alive.length === winN + 2 && alive.length >= 3) await banner(`두근두근… 남은 ${alive.length}명!`, 1400);
+    if (tense === 0) { sfx.drum(); await banner(winN === 1 ? "마지막 결정!" : "마지막 한 자리!", 1200); }
+    let prev = null;
+    for (let h = 0; h < hops; h++) {
+      const pick = h === hops - 1 ? victim : alive[randInt(alive.length)];
+      prev?.classList.remove("hot", "shake");
+      prev = cards[pick]; prev.classList.add("hot");
+      sfx.tick(h);
+      await sleep(hopMs * (1 + h / hops));
+    }
+    const c = cards[victim];
+    if (tense <= 2) { c.classList.add("shake"); await sleep(400 + (2 - tense) * 200); }
+    c.classList.remove("hot", "shake"); c.classList.add("out", "pop");
+    sfx.out();
+    alive = alive.filter((x) => x !== victim);
+    setLeft(alive.length);
+    await sleep(tense <= 2 ? 550 : tense <= 6 ? 280 : 120);
+  }
+  plan.winners.forEach((i) => cards[i].classList.add("win"));
+  sfx.win(); confetti(5000);
+  await sleep(1400);
+  const box = $("winners");
+  box.className = "winners" + (winN > 3 ? " many" : "");
+  box.innerHTML = plan.winners.map((i, k) => `<div style="animation-delay:${k * .18}s">${esc(names[i])}</div>`).join("");
+  $("winTitle").textContent = winN === 1 ? "🎉 당첨! 🎉" : `🎉 당첨 ${winN}명! 🎉`;
+  $("win").classList.add("show");
+  running = false;
+}
+function home() { running = false; plan = null; $("stage").classList.remove("show"); $("win").classList.remove("show"); $("setup").classList.add("show"); syncCount(); }
+
+$("ready").onclick = () => {
+  const list = readNames();
+  if (list.length < 2) return alert("이름을 2명 이상 넣어주세요.");
+  if (list.length > MAX) return alert(`한 번에 ${MAX}명까지 뽑을 수 있어요.`);
+  plan = null; showStage(list);
+};
+$("again").onclick = () => { plan = null; showStage(names); };
+$("without").onclick = () => {
+  const rest = names.filter((_, i) => !plan.winners.includes(i));
+  $("names").value = rest.join("\n"); $("names").oninput();
+  if (rest.length < 2) { home(); return alert("남은 사람이 2명보다 적어요."); }
+  plan = null; showStage(rest);
+};
+$("home").onclick = home;
+addEventListener("keydown", (e) => {
+  if ((e.code === "Space" || e.code === "Enter") && $("stage").classList.contains("show") && !running && $("go")) { e.preventDefault(); start(); }
+});
+addEventListener("resize", () => { if (cards.length) layout(cards.length); });
+
+// ---------- 꽃가루 ----------
+const fx = $("fx"), g = fx.getContext("2d");
+let bits = [], until = 0;
+function confetti(ms) {
+  until = performance.now() + ms;
+  if (bits.length) return;
+  let last = performance.now();
+  const tick = (now) => {
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    if (fx.width !== innerWidth * dpr) { fx.width = innerWidth * dpr; fx.height = innerHeight * dpr; }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, innerWidth, innerHeight);
+    if (now < until) for (let k = 0; k < 4; k++) bits.push({ x: Math.random() * innerWidth, y: -20, vx: (Math.random() - .5) * 120, vy: 80 + Math.random() * 120, r: 0, vr: 4 + Math.random() * 6, c: COLORS[randInt(COLORS.length)] });
+    for (let k = bits.length - 1; k >= 0; k--) {
+      const p = bits[k];
+      p.vy = Math.min(p.vy + 500 * dt, 300); p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt;
+      if (p.y > innerHeight + 20) { bits.splice(k, 1); continue; }
+      g.save(); g.translate(p.x, p.y); g.rotate(p.r); g.scale(1, Math.cos(p.r * 2)); g.fillStyle = p.c; g.fillRect(-7, -4, 14, 8); g.restore();
+    }
+    if (bits.length) requestAnimationFrame(tick); else g.clearRect(0, 0, innerWidth, innerHeight);
+  };
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
