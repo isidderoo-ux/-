@@ -94,11 +94,11 @@ export function cheer(s, t, k = 0) {
 }
 
 // 연기·물보라·눈가루 알갱이
-export function makePuffs(scene, n = 200) {
+export function makePuffs(scene, n = 200, { toneMapped = true } = {}) {
   const tex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
   const pool = [];
   for (let k = 0; k < n; k++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false }));
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, toneMapped }));
     s.visible = false; scene.add(s); pool.push({ s, life: 0 });
   }
   return {

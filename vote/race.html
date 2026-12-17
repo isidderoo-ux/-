@@ -98,6 +98,15 @@
     .again { position: fixed; right: 1.2vw; bottom: 1.2vw; z-index: 25; display: none; gap: 8px; }
     .again button { border: 0; border-radius: 999px; padding: 8px 16px; font-size: 15px; background: rgba(255,255,255,.18); color: #fff; }
     .again.show { display: flex; }
+    /* 게임 화면이 뜬 뒤 "시작"을 눌러야 출발 */
+    .ready { position: fixed; inset: 0; z-index: 26; display: none; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 12vh; gap: 1.4vh; pointer-events: none; }
+    .ready.show { display: flex; }
+    .ready .go { pointer-events: auto; border: 0; border-radius: 999px; padding: 2.2vh 6vw; font: inherit; font-size: 4.4vw; color: #111827;
+      background: linear-gradient(#fde047, #f59e0b); box-shadow: 0 1vh 0 #b45309, 0 2vh 4vh rgba(0,0,0,.45); cursor: pointer; animation: goPulse 1.2s ease-in-out infinite; }
+    .ready .go:active { transform: translateY(.6vh); box-shadow: 0 .4vh 0 #b45309, 0 1vh 2vh rgba(0,0,0,.45); }
+    .ready .hint { color: #fff; font-size: 1.3vw; text-shadow: 0 2px 6px rgba(0,0,0,.8); }
+    .ready .back { pointer-events: auto; position: fixed; left: 1.2vw; bottom: 1.2vw; border: 0; border-radius: 999px; padding: 8px 16px; font-size: 15px; background: rgba(15,23,42,.6); color: #fff; cursor: pointer; }
+    @keyframes goPulse { 50% { transform: scale(1.06); } }
   </style>
 </head>
 <body>
@@ -126,6 +135,12 @@
         <button id="editBtn">✏️ 사연 수정</button>
       </div>
     </div>
+  </div>
+
+  <div class="ready" id="ready">
+    <button class="go" id="goBtn">▶ 시작!</button>
+    <div class="hint">스페이스바·엔터로도 시작할 수 있어요</div>
+    <button class="back" id="readyBack">← 처음 화면</button>
   </div>
 
   <div class="screen" id="edit">
@@ -509,8 +524,9 @@ const MODES = {};
 let modeKey = localStorage.getItem("vote.mode") || "kart";
 // 고른 방식이 없으면(예: 3D를 못 쓰는 컴퓨터) 카트 → 달리기 순으로
 const currentMode = () => (MODES[modeKey] ? modeKey : MODES.kart ? "kart" : "run");
-let st = null, raf = 0, last = 0;
+let st = null, raf = 0, last = 0, waiting = false;
 
+// 게임 화면을 먼저 띄우고(멈춘 상태) "시작"을 누르면 카운트다운 시작
 function startShow(votes) {
   cancelAnimationFrame(raf);
   hideResult();
@@ -520,11 +536,20 @@ function startShow(votes) {
   const mode = MODES[currentMode()];
   st = mode.start(votes, final);
   st.votes = votes; st.final = final; st.mode = mode; st.doneAt = null;
+  waiting = true; $("ready").classList.add("show");
+  document.activeElement?.blur?.();   // 방금 누른 버튼에 포커스가 남아 스페이스·엔터로 다시 눌리지 않게
   last = performance.now();
   raf = requestAnimationFrame(loop);
 }
+function go() {
+  if (!waiting) return;
+  audio(); waiting = false; $("ready").classList.remove("show");
+}
+$("goBtn").onclick = go;
+addEventListener("keydown", (e) => { if (waiting && (e.code === "Space" || e.code === "Enter")) { e.preventDefault(); go(); } });
 function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (waiting) dt = 0;   // 시작 전에는 화면만 보여주고 시간은 멈춤
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (st.mode.transparent) ctx.clearRect(0, 0, cv.width, cv.height);
   else { ctx.fillStyle = "#0b1020"; ctx.fillRect(0, 0, cv.width, cv.height); }
@@ -609,7 +634,8 @@ function burst() {
   requestAnimationFrame(loop);
 }
 $("replay").onclick = () => { if (st) startShow(st.votes); };
-$("home").onclick = () => { cancelAnimationFrame(raf); if (st && st.mode.stop) st.mode.stop(); hideResult(); $("setup").classList.add("show"); pollStats(); drawIdle(); };
+$("home").onclick = () => { cancelAnimationFrame(raf); waiting = false; $("ready").classList.remove("show"); if (st && st.mode.stop) st.mode.stop(); hideResult(); $("setup").classList.add("show"); pollStats(); drawIdle(); };
+$("readyBack").onclick = () => $("home").onclick();
 
 // =====================================================================
 //  시작 버튼

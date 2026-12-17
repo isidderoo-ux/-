@@ -1,8 +1,9 @@
-// 결과 발표 모드: 3D 수영 대회 (race.html 이 불러옵니다)
+// 결과 발표 모드: 3D 수영 대회 — 고화질판 (race.html 이 불러옵니다)
 //  · 야외 수영장 7레인, 한 번 왕복. 출발대에서 "풍덩!" 다이빙으로 시작합니다
 //  · 자유형으로 물살을 가르다 반대편 벽에서 턴, "쥐 났다!"·"돌핀킥!"으로 순위가 바뀌고
 //  · 실제 득표 순서대로 출발 벽을 터치합니다
-import { THREE, registerRace, canvasTex, signTex, numTex, mat, rnd, V, makeStick, makePuffs, makeCrowd } from "./mode3d-engine.js?v=20261217hq";
+import { THREE, registerRace, signTex, numTex, mat, rnd, V, makeStick, makePuffs } from "./mode3d-engine.js?v=20261217hq";
+import { sunDir, addSky, addSun, canvasTex, normalTex, bumpy, grassMaterial, makeStand, shadows } from "./mode3d-hq.js?v=20261217hq";
 
 const PL = 60, LW = 3, PW = LW * 7 + 2, DEPTH = 3, M = 3.0;   // 풀 길이·레인 폭·풀 폭·깊이·벽 여유
 const zOf = (i) => (i - (N - 1) / 2) * LW;
@@ -13,95 +14,108 @@ function swimX(p) {
 }
 
 // ---------------------------------------------------------------- 수영장
-function build(scene) {
-  scene.background = new THREE.Color(0x9bd2fb);
-  scene.fog = new THREE.Fog(0xcfe6fb, 150, 400);
-  const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x94a3b8, 1.6); scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff4e0, 2.6); sun.position.set(20, 80, -50); scene.add(sun);
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 32, 16), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false,
-    map: canvasTex(16, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "#1d4ed8"); gr.addColorStop(0.45, "#7dd3fc"); gr.addColorStop(0.5, "#f0f9ff"); gr.addColorStop(1, "#f0f9ff"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }) }));
-  sky.position.x = PL / 2; scene.add(sky);
+const SUN = sunDir(46, 200);   // 관중석 반대편(-z) 카메라 뒤에서 비추도록
+function build(scene, camera, renderer, quality) {
+  addSky(scene, renderer, SUN, { at: [PL / 2, 0, 0], fog: [0xaec4da, 300, 1100] });
+  const sun = addSun(scene, SUN, { half: [36, 26], high: quality.high });
 
-  // 바닥 타일 + 레인 선
-  const tile = canvasTex(1024, 512, (g, w, h) => {
-    g.fillStyle = "#67e8f9"; g.fillRect(0, 0, w, h);
-    g.strokeStyle = "rgba(255,255,255,.45)"; g.lineWidth = 2;
+  // 바닥 타일 (줄눈 요철) + 일렁이는 물빛 무늬(코스틱)
+  const tile = canvasTex(2048, 1024, (g, w, h) => {
+    g.fillStyle = "#5fd3e8"; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 16) for (let y = 0; y < h; y += 16) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.08})`; g.fillRect(x, y, 16, 16); }
+    g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 2;
     for (let x = 0; x < w; x += 16) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
     for (let y = 0; y < h; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
     g.fillStyle = "#1e3a8a";
     for (let k = 0; k < 7; k++) {
       const y = h * (1 + k * LW + LW / 2) / PW;
-      g.fillRect(w * 0.06, y - 6, w * 0.88, 12);
-      g.fillRect(w * 0.06 - 4, y - 24, 8, 48); g.fillRect(w * 0.94 - 4, y - 24, 8, 48);
+      g.fillRect(w * 0.06, y - 10, w * 0.88, 20);
+      g.fillRect(w * 0.06 - 6, y - 40, 12, 80); g.fillRect(w * 0.94 - 6, y - 40, 12, 80);
     }
   });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(PL, PW), new THREE.MeshStandardMaterial({ map: tile, roughness: 0.4 }));
-  floor.rotation.x = -Math.PI / 2; floor.position.set(PL / 2, -DEPTH, 0); scene.add(floor);
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0xa5f3fc, roughness: 0.4, side: THREE.DoubleSide });
+  const grout = normalTex(256, (g, s) => { g.fillStyle = "#fff"; g.fillRect(0, 0, s, s); g.fillStyle = "#555"; for (let k = 0; k < s; k += 16) { g.fillRect(k, 0, 2, s); g.fillRect(0, k, s, 2); } }, 2, [PL / 4, PW / 4]);
+  const caustic = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.strokeStyle = "rgba(255,255,255,.55)"; g.lineCap = "round";
+    for (let k = 0; k < 260; k++) { g.lineWidth = rnd(1.5, 4); g.beginPath(); const x = Math.random() * w, y = Math.random() * h, r = rnd(14, 34); g.arc(x, y, r, rnd(0, 6), rnd(0, 6) + rnd(0.6, 1.6)); g.stroke(); }
+  }, [PL / 10, PW / 10], false);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(PL, PW), new THREE.MeshPhysicalMaterial({ map: tile, normalMap: grout, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.3, clearcoat: 0.6, emissive: 0xbfefff, emissiveIntensity: 0.35, emissiveMap: caustic }));
+  floor.rotation.x = -Math.PI / 2; floor.position.set(PL / 2, -DEPTH, 0); floor.receiveShadow = true; scene.add(floor);
+  const wallMat = new THREE.MeshPhysicalMaterial({ color: 0x9fe8f5, roughness: 0.3, clearcoat: 0.6, normalMap: grout, normalScale: new THREE.Vector2(0.5, 0.5), side: THREE.DoubleSide });
   for (const [w, x, z, ry] of [[PL, PL / 2, -PW / 2, 0], [PL, PL / 2, PW / 2, 0], [PW, 0, 0, Math.PI / 2], [PW, PL, 0, Math.PI / 2]]) {
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(w, DEPTH), wallMat); wall.position.set(x, -DEPTH / 2, z); wall.rotation.y = ry; scene.add(wall);
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(w, DEPTH), wallMat); wall.position.set(x, -DEPTH / 2, z); wall.rotation.y = ry; wall.receiveShadow = true; scene.add(wall);
   }
-  // 물 (출렁이는 무늬)
-  const waterTex = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = "#0ea5e9"; g.fillRect(0, 0, w, h);
-    g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 3;
-    for (let k = 0; k < 40; k++) { g.beginPath(); const x = Math.random() * w, y = Math.random() * h; g.ellipse(x, y, rnd(10, 30), rnd(4, 10), rnd(0, 3), 0, Math.PI * 2); g.stroke(); }
-  }, [8, 3]);
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(PL, PW), new THREE.MeshStandardMaterial({ map: waterTex, color: 0x7dd3fc, transparent: true, opacity: 0.62, roughness: 0.15, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide }));
+  // 물: 하늘이 비치는 투명한 수면 + 흐르는 물결(노멀맵)
+  const waves = normalTex(512, (g, s) => {
+    g.fillStyle = "#808080"; g.fillRect(0, 0, s, s);
+    for (let k = 0; k < 900; k++) { const v = Math.random() * 255 | 0, x = Math.random() * s, y = Math.random() * s, r = rnd(6, 26); const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${v},${v},${v},.35)`); gr.addColorStop(1, `rgba(${v},${v},${v},0)`); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  }, 4, [6, 2.5]);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(PL, PW), new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, normalMap: waves, normalScale: new THREE.Vector2(0.6, 0.6), transparent: true, opacity: 0.55, roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.5, depthWrite: false, side: THREE.DoubleSide }));
   water.rotation.x = -Math.PI / 2; water.position.set(PL / 2, 0, 0); water.renderOrder = 2; scene.add(water);
-  // 데크
-  const deckMat = mat(0xf5f5f4, 0.8);
+  // 데크: 미끄럼 방지 석재 타일
+  const deckMap = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = "#e7e2d8"; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 20000; k++) { g.fillStyle = Math.random() < .5 ? `rgba(120,110,95,${Math.random() * 0.18})` : `rgba(255,255,255,${Math.random() * 0.2})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    g.fillStyle = "rgba(90,85,75,.45)"; for (let k = 0; k <= 4; k++) { g.fillRect(k * w / 4 - 1, 0, 3, h); g.fillRect(0, k * h / 4 - 1, w, 3); }
+  }, [1, 1]);
+  const deckN = bumpy(256, 6000, 0.6, 1.2, 2.5, [1, 1]);
   for (const [w, d, x, z] of [[PL + 40, 14, PL / 2, -PW / 2 - 7], [PL + 40, 14, PL / 2, PW / 2 + 7], [20, PW, -10, 0], [20, PW, PL + 10, 0]]) {
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(w, 0.8, d), deckMat); deck.position.set(x, 0, z); scene.add(deck);
+    const m = new THREE.MeshStandardMaterial({ map: deckMap.clone(), normalMap: deckN.clone(), roughness: 0.85 });
+    m.map.repeat.set(w / 6, d / 6); m.normalMap.repeat.set(w / 6, d / 6); m.map.needsUpdate = m.normalMap.needsUpdate = true;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(w, 0.8, d), m); deck.position.set(x, 0, z); deck.receiveShadow = true; scene.add(deck);
   }
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000), mat(0x65a30d, 1)); ground.rotation.x = -Math.PI / 2; ground.position.y = -0.5; scene.add(ground);
+  // 풀 가장자리 (둥근 코핑)
+  const coping = mat(0xf8fafc, 0.5);
+  for (const [w, x, z, ry] of [[PL + 0.6, PL / 2, -PW / 2, 0], [PL + 0.6, PL / 2, PW / 2, 0], [PW, 0, 0, Math.PI / 2], [PW, PL, 0, Math.PI / 2]]) {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, w, 12), coping); c.rotation.set(0, ry, Math.PI / 2); c.position.set(x, 0.4, z); c.receiveShadow = true; scene.add(c);
+  }
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), grassMaterial([110, 110])); ground.rotation.x = -Math.PI / 2; ground.position.y = -0.5; ground.receiveShadow = true; scene.add(ground);
 
   // 레인 로프 (벽 근처 빨강, 가운데 파랑·흰색)
   const floats = [], step = 0.55;
   for (let k = 0; k <= 7; k++) for (let x = 0.3; x < PL; x += step) floats.push([x, k * LW - PW / 2 + 1, x < 5 || x > PL - 5 ? 0 : Math.floor(x / step) % 2 ? 1 : 2]);
-  const fl = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 8, 6), mat(0xffffff, 0.4), floats.length);
+  const fl = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 12, 8), new THREE.MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 1 }), floats.length);
   const fc = [new THREE.Color("#ef4444"), new THREE.Color("#2563eb"), new THREE.Color("#ffffff")], m4 = new THREE.Matrix4();
   floats.forEach(([x, z, c], k) => { m4.makeScale(1.4, 1, 1); m4.setPosition(x, 0.05, z); fl.setMatrixAt(k, m4); fl.setColorAt(k, fc[c]); });
-  scene.add(fl);
+  fl.castShadow = true; scene.add(fl);
   // 배영 깃발 줄
   for (const x of [5, PL - 5]) {
-    for (const s of [-1, 1]) { const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3, 6), mat(0xe5e7eb)); pole.position.set(x, 1.5, s * (PW / 2 + 0.5)); scene.add(pole); }
+    for (const s of [-1, 1]) { const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3, 8), mat(0xe5e7eb, 0.3, 0.8)); pole.position.set(x, 1.5, s * (PW / 2 + 0.5)); pole.castShadow = true; scene.add(pole); }
     const flags = new THREE.InstancedMesh(new THREE.ConeGeometry(0.3, 0.7, 3), mat(0xffffff, 0.6), 30);
     for (let k = 0; k < 30; k++) { m4.makeRotationX(Math.PI); m4.setPosition(x, 2.6, -PW / 2 + (k + 0.5) * PW / 30); flags.setMatrixAt(k, m4); flags.setColorAt(k, fc[k % 3]); }
-    scene.add(flags);
+    flags.castShadow = true; scene.add(flags);
   }
   // 출발대 (x=0 쪽)
   for (let i = 0; i < N; i++) {
-    const blk = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 1.2), mat(0xe5e7eb, 0.5)); blk.position.set(-0.7, 0.8, zOf(i)); blk.rotation.z = -0.15; scene.add(blk);
-    const n = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7), new THREE.MeshBasicMaterial({ map: numTex(i) })); n.position.set(-1.31, 0.7, zOf(i)); n.rotation.y = -Math.PI / 2; scene.add(n);
+    const blk = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 1.2), new THREE.MeshPhysicalMaterial({ color: 0xe5e7eb, roughness: 0.4, clearcoat: 0.5 })); blk.position.set(-0.7, 0.8, zOf(i)); blk.rotation.z = -0.15; blk.castShadow = blk.receiveShadow = true; scene.add(blk);
+    const n = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7), new THREE.MeshBasicMaterial({ map: numTex(i), toneMapped: false })); n.position.set(-1.31, 0.7, zOf(i)); n.rotation.y = -Math.PI / 2; scene.add(n);
   }
   // 관중석 (+z 쪽) 과 전광판
-  const seats = [], sm = mat(0x334155, 0.8);
-  for (let r = 0; r < 7; r++) {
-    const s = new THREE.Mesh(new THREE.BoxGeometry(PL + 20, 1.2 + r * 1.2, 2.2), sm); s.position.set(PL / 2, (1.2 + r * 1.2) / 2, PW / 2 + 15 + r * 2.2); scene.add(s);
-    for (let c = 0; c < 80; c++) seats.push([-8 + c * ((PL + 16) / 80) + rnd(-.2, .2), 1.2 + r * 1.2 + 0.55, PW / 2 + 15 + r * 2.2]);
-  }
-  const crowd = makeCrowd(scene, seats);
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(30, 7), new THREE.MeshBasicMaterial({ map: signTex("🏊 사연 수영 대회", { size: 130 }) }));
-  board.position.set(PL + 24, 9, 0); board.rotation.y = -Math.PI / 2; scene.add(board);
-  for (const z of [-10, 10]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.6, 9, 0.6), mat(0x475569)); pl.position.set(PL + 24.4, 4.5, z); scene.add(pl); }
+  const stand = makeStand(PL + 20, { rows: 7 });
+  stand.group.position.set(PL / 2, 0, PW / 2 + 15); scene.add(stand.group);
+  const frameM = mat(0x18181b, 0.5, 0.6);
+  const screen = new THREE.MeshBasicMaterial({ map: signTex("🏊 사연 수영 대회", { size: 130 }), toneMapped: false });
+  const board = new THREE.Mesh(new THREE.BoxGeometry(30, 7, 0.5), [frameM, frameM, frameM, frameM, screen, frameM]);
+  board.position.set(PL + 24, 9, 0); board.rotation.y = -Math.PI / 2; board.castShadow = true; scene.add(board);
+  for (const z of [-10, 10]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.6, 9, 0.6), frameM); pl.position.set(PL + 24.4, 4.5, z); pl.castShadow = true; scene.add(pl); }
   // 야자수
+  const bark = mat(0x8b5a2b, 0.95), frond = new THREE.MeshStandardMaterial({ color: 0x2f7a2a, roughness: 0.7, side: THREE.DoubleSide });
+  const leafGeo = new THREE.PlaneGeometry(4.4, 1.0, 6, 1); { const a = leafGeo.attributes.position; for (let k = 0; k < a.count; k++) { const x = a.getX(k) + 2.2; a.setZ(k, -0.05 * x * x); a.setY(k, a.getY(k) * (1 - x / 5.2)); } leafGeo.translate(2.2, 0, 0); leafGeo.computeVertexNormals(); }
   const palm = (x, z, s) => {
     const g = new THREE.Group();
-    for (let k = 0; k < 6; k++) { const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.42, 1.6, 7), mat(0x92400e, 0.9)); seg.position.set(k * 0.18, 0.8 + k * 1.5, 0); seg.rotation.z = -0.12; g.add(seg); }
-    for (let k = 0; k < 7; k++) { const leaf = new THREE.Mesh(new THREE.BoxGeometry(4, 0.08, 0.9), mat(0x16a34a, 0.7)); leaf.position.set(1.0 + Math.cos(k) * 1.6, 9.3, Math.sin(k * 0.9) * 1.6); leaf.rotation.set(0, k * 0.9, -0.4); g.add(leaf); }
-    g.position.set(x, 0, z); g.scale.setScalar(s); scene.add(g);
+    for (let k = 0; k < 6; k++) { const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.42, 1.6, 9), bark); seg.position.set(k * 0.18, 0.8 + k * 1.5, 0); seg.rotation.z = -0.12; g.add(seg); }
+    for (let k = 0; k < 9; k++) { const leaf = new THREE.Mesh(leafGeo, frond); leaf.position.set(1.0, 9.3, 0); leaf.rotation.set(-Math.PI / 2 + 0.5, k * 0.7, 0, "YXZ"); g.add(leaf); }
+    shadows(g, true, false); g.position.set(x, 0, z); g.scale.setScalar(s); scene.add(g);
   };
   for (let k = 0; k < 12; k++) palm(rnd(-30, PL + 40), (k % 2 ? 1 : -1) * rnd(PW / 2 + 32, 70), rnd(0.9, 1.3));
   [[-20, -16], [-24, 12], [PL + 18, -16], [PL + 34, 14]].forEach(([x, z]) => palm(x, z, 1.1));
 
-  return { crowd, water, waterTex, hemi, splash: makePuffs(scene, 260), swimmers: [] };
+  return { crowd: stand.crowd, water, waterTex: waves, caustic, splash: makePuffs(scene, 260, { toneMapped: false }), swimmers: [], sun };
 }
 
 // ---------------------------------------------------------------- 졸라맨 수영 선수
 function makeSwimmer(scene, i) {
   const root = new THREE.Group();
-  const s = makeStick(i, { head: 2.5 });
+  const s = makeStick(i, { head: 2.5, hq: true });
   root.add(s.body);
   scene.add(root);
   return { root, s };
@@ -114,7 +128,8 @@ function reset(world, st) {
 
 function place(world, st, dt) {
   const t = st.t;
-  world.waterTex.offset.x = t * 0.02; world.waterTex.offset.y = Math.sin(t * 0.5) * 0.02;
+  world.waterTex.offset.x = t * 0.03; world.waterTex.offset.y = Math.sin(t * 0.5) * 0.03;
+  world.caustic.offset.x = t * 0.015; world.caustic.offset.y = Math.sin(t * 0.7) * 0.02;
   world.swimmers.forEach((w, i) => {
     const B = w.s.body, z = zOf(i);
     const { x, dir } = swimX(st.p[i]);
@@ -182,6 +197,8 @@ function place(world, st, dt) {
   });
   world.splash.update(dt);
   world.crowd.jump(t, st.lastLap || st.phase !== "race" ? 1 : 0.35);
+  // 그림자가 선수들 근처에서 선명하도록 해가 무리를 따라감
+  world.sun.follow(packX(st), 0, 0);
 }
 function smoothT(x) { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); }
 
@@ -196,10 +213,10 @@ const shots = {
   front: (w, st) => { const L = leadX(st); return { pos: V(L.x + L.dir * 14, 3.2, -5), look: V(L.x, 0, 0), fov: 48 }; },
   finish: (w, st) => ({ pos: V(-7, 6, -15), look: V(st.phase === "race" ? Math.max(6, Math.min(20, leadX(st).x)) : 3, -0.3, 0), fov: 46 }),
 };
-const fogAir = new THREE.Color(0xcfe6fb), fogWater = new THREE.Color(0x0e7490);
+const fogAir = new THREE.Color(0xaec4da), fogWater = new THREE.Color(0x0e7490);
 
 registerRace({
-  key: "swim3d", label3: "🏊 3D 수영 대회", desc: "풍덩! 왕복 자유형 승부", icon: "🏊", title: "사연 수영 대회",
+  key: "swim3d", label3: "🏊 3D 수영 대회", desc: "고화질! 풍덩! 왕복 자유형 승부", hq: true, icon: "🏊", title: "사연 수영 대회",
   build, reset, place, shots,
   startShot: "blocks", startLen: 1.8, firstShot: "side", finishShot: "finish", shotCycle: ["side", "over", "under", "front"],
   label: (w, st, i) => { const p = w.swimmers[i].root.position; return V(p.x, Math.max(0, p.y) + 3.6, p.z); },
@@ -211,7 +228,7 @@ registerRace({
   afterCamera: (w, st, cam) => {
     const under = cam.position.y < 0;
     const sc = w.water.parent;
-    sc.fog.color.copy(under ? fogWater : fogAir); sc.fog.near = under ? 2 : 150; sc.fog.far = under ? 45 : 400;
+    sc.fog.color.copy(under ? fogWater : fogAir); sc.fog.near = under ? 2 : 300; sc.fog.far = under ? 45 : 1100;
   },
   limBase: 1.0, limStep: 0,
 });
