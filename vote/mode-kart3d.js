@@ -1,8 +1,11 @@
-// 결과 발표 모드: 3D 카트 레이스 (race.html 이 불러옵니다)
+// 결과 발표 모드: 3D 카트 레이스 — 고화질판 (race.html 이 불러옵니다)
 //  · Three.js 로 그린 트랙을 한 바퀴. 카트 운전석에 사연자 얼굴
 //  · 바나나 스핀, 부스터로 순위가 바뀌고, 중계 카메라가 여러 각도로 잡아줍니다
 //  · 실제 득표 순서대로 결승선을 통과합니다
 import * as THREE from "./lib/three.min.js";
+import { sunDir, addSky, addSun, grassMaterial, bumpy, makeStand, leafTrees, faceSprite, headShadow, setupQuality } from "./mode3d-hq.js?v=20261217hq";
+
+const SUN = sunDir(44, 135);
 
 const SC = 0.1, OX = 760, OY = 540; // 2D 설계 좌표(px) → 3D 좌표
 const TW = 15;                         // 트랙 폭
@@ -11,7 +14,7 @@ const PTS = [
   [690, 385], [1000, 330], [1260, 320], [1420, 230], [1330, 120], [1080, 115], [600, 140], [250, 195], [120, 400], [170, 660], [180, 860], [330, 945],
 ];
 
-let renderer = null, scene, camera, glCanvas, world = null, st = null;
+let renderer = null, scene, camera, glCanvas, world = null, st = null, q = null;
 let path = null;
 
 // ---------------------------------------------------------------- 트랙 경로
@@ -57,17 +60,10 @@ function canvasTex(w, h, draw, repeat) {
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
   return t;
 }
-function faceTexture(i) {
-  return canvasTex(256, 256, (g) => {
-    g.fillStyle = STORIES[i].color; g.beginPath(); g.arc(128, 128, 126, 0, 7); g.fill();
-    g.fillStyle = "#fff"; g.beginPath(); g.arc(128, 128, 112, 0, 7); g.fill();
-    g.save(); g.beginPath(); g.arc(128, 128, 106, 0, 7); g.clip(); g.drawImage(faces[i], 22, 22, 212, 212); g.restore();
-  });
-}
 
 // ---------------------------------------------------------------- 장면 만들기 (처음 한 번)
-function ribbon(off0, off1, y, colorFn, step = 1) {
-  const pos = [], col = [], n = path.pts.length;
+function ribbon(off0, off1, y, colorFn, step = 1, material) {
+  const pos = [], col = [], uv = [], n = path.pts.length;
   const c = new THREE.Color();
   for (let k = 0; k < n; k += step) {
     const p0 = k / n, p1 = Math.min(k + step, n) / n;
@@ -76,16 +72,19 @@ function ribbon(off0, off1, y, colorFn, step = 1) {
     if (!color) continue;
     c.set(color);
     pos.push(a0.x, y, a0.z, b0.x, y, b0.z, a1.x, y, a1.z, b0.x, y, b0.z, b1.x, y, b1.z, a1.x, y, a1.z);
+    const v0 = path.len[k] / TW, v1 = path.len[Math.min(k + step, n)] / TW;   // 길이 방향으로 폭 하나당 한 장
+    uv.push(0, v0, 1, v0, 0, v1, 1, v0, 1, v1, 0, v1);
     for (let v = 0; v < 6; v++) col.push(c.r, c.g, c.b);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.computeVertexNormals();
   // 법선이 아래를 향하면 뒤집기
   const nrm = geo.attributes.normal;
   for (let v = 0; v < nrm.count; v++) if (nrm.getY(v) < 0) nrm.setXYZ(v, 0, 1, 0);
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(geo, material || new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }));
   m.receiveShadow = true;
   return m;
 }
@@ -94,11 +93,12 @@ function makeKart(i) {
   const color = new THREE.Color(STORIES[i].color);
   const g = new THREE.Group();
   const mat = (c, r = 0.45, m = 0.15) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+  const paint = (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.06 });   // 자동차 도장
   const box = (w, h, d, x, y, z, material) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     m.position.set(x, y, z); m.castShadow = true; g.add(m); return m;
   };
-  const body = mat(color), dark = mat(0x1f2937, 0.7, 0), light = mat(color.clone().lerp(new THREE.Color(0xffffff), 0.35));
+  const body = paint(color), dark = mat(0x1f2937, 0.7, 0), light = paint(color.clone().lerp(new THREE.Color(0xffffff), 0.35));
   box(4.0, 0.7, 2.3, 0, 0.75, 0, body);
   box(1.5, 0.45, 1.7, 2.45, 0.6, 0, body);
   box(0.5, 0.35, 2.7, 3.2, 0.45, 0, dark);           // 앞 범퍼
@@ -110,15 +110,15 @@ function makeKart(i) {
   box(0.15, 0.7, 0.15, -2.1, 1.45, -0.9, dark);
   const wheels = [];
   const wGeo = new THREE.CylinderGeometry(0.58, 0.58, 0.55, 18); wGeo.rotateX(Math.PI / 2);
-  const wMat = mat(0x111111, 0.9, 0), hub = mat(0xd1d5db, 0.3, 0.6);
+  const wMat = mat(0x18181b, 0.85, 0), hub = mat(0xe5e7eb, 0.2, 1.0);
   for (const [x, z] of [[1.5, 1.4], [1.5, -1.4], [-1.45, 1.45], [-1.45, -1.45]]) {
     const w = new THREE.Mesh(wGeo, wMat); w.position.set(x, 0.58, z); w.castShadow = true; g.add(w); wheels.push(w);
     const h = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.6, 10).rotateX(Math.PI / 2), hub); h.position.copy(w.position); g.add(h);
   }
   // 운전사: 몸통 + 얼굴(항상 카메라를 보는 스프라이트)
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 1.3, 12), light); torso.position.set(-0.25, 1.75, 0); torso.castShadow = true; g.add(torso);
-  const head = new THREE.Sprite(new THREE.SpriteMaterial({ map: faceTexture(i) }));
-  head.scale.set(2.6, 2.6, 1); head.position.set(-0.25, 3.45, 0); g.add(head);
+  const head = faceSprite(i, 2.6); head.position.set(-0.25, 3.45, 0); g.add(head);
+  const hs = headShadow(1.05); hs.position.copy(head.position); g.add(hs);
   // 부스터 불꽃
   const flame = new THREE.Group();
   const cone = (r, l, c, o) => { const m = new THREE.Mesh(new THREE.ConeGeometry(r, l, 12).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false })); m.position.x = -l / 2; return m; };
@@ -129,30 +129,21 @@ function makeKart(i) {
 
 function buildWorld() {
   path = buildPath();
-  scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xbfdbfe, 120, 320);
-  // 하늘
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), new THREE.MeshBasicMaterial({
-    side: THREE.BackSide, fog: false,
-    map: canvasTex(16, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "#1d4ed8"); gr.addColorStop(0.45, "#60a5fa"); gr.addColorStop(0.5, "#dbeafe"); gr.addColorStop(1, "#dbeafe"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }),
-  }));
-  scene.add(sky);
-  scene.add(new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 1.6));
-  const sun = new THREE.DirectionalLight(0xfff7e6, 2.6);
-  sun.position.set(50, 110, 35); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 75, bottom: -75, near: 10, far: 300 });
-  sun.shadow.bias = -0.0005;
-  scene.add(sun);
+  // 실제 하늘 + 환경 조명, 무리를 따라가는 해 그림자
+  addSky(scene, renderer, SUN, { fog: [0xaec4da, 260, 1000] });
+  const sun = addSun(scene, SUN, { half: [50, 38], high: q.high });
 
   // 잔디
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), new THREE.MeshStandardMaterial({
-    roughness: 1, map: canvasTex(256, 256, (g, w, h) => { g.fillStyle = "#4d7c0f"; g.fillRect(0, 0, w, h); g.fillStyle = "#559113"; g.fillRect(0, 0, w / 2, h); }, [70, 70]),
-  }));
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), grassMaterial([90, 90]));
   grass.rotation.x = -Math.PI / 2; grass.receiveShadow = true; scene.add(grass);
 
-  // 트랙: 아스팔트, 연석, 가운데 점선
-  scene.add(ribbon(-TW / 2, TW / 2, 0.05, () => "#4b5563", 2));
+  // 트랙: 아스팔트(자갈 알갱이·타이어 자국·요철), 연석, 가운데 점선
+  const asphalt = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = "#3f4249"; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 26000; k++) { const v = Math.random(); g.fillStyle = v < 0.5 ? `rgba(15,15,18,${Math.random() * 0.35})` : `rgba(190,190,195,${Math.random() * 0.2})`; g.fillRect(Math.random() * w, Math.random() * h, 1.6, 1.6); }
+    for (const x of [0.3, 0.7]) { const gr = g.createLinearGradient(w * (x - 0.08), 0, w * (x + 0.08), 0); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(0.5, "rgba(0,0,0,.18)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(w * (x - 0.08), 0, w * 0.16, h); }
+  }, [1, 1]);
+  scene.add(ribbon(-TW / 2, TW / 2, 0.05, () => "#ffffff", 2, new THREE.MeshStandardMaterial({ map: asphalt, normalMap: bumpy(256, 9000, 0.7, 1.0, 3, [1, 1]), normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.82, side: THREE.DoubleSide })));
   scene.add(ribbon(TW / 2, TW / 2 + 1.4, 0.07, (k) => (k % 2 ? "#ffffff" : "#dc2626"), 3));
   scene.add(ribbon(-TW / 2 - 1.4, -TW / 2, 0.07, (k) => (k % 2 ? "#ffffff" : "#dc2626"), 3));
   scene.add(ribbon(-0.15, 0.15, 0.08, (k) => (k % 2 ? null : "#e5e7eb"), 6));
@@ -173,23 +164,7 @@ function buildWorld() {
   gate.position.set(s0.x, 0, s0.z); gate.rotation.y = -s0.a; scene.add(gate);
 
   // 관중석 (출발 직선 바깥쪽)
-  const stand = new THREE.Group();
-  const standMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
-  const crowdGeo = new THREE.SphereGeometry(0.45, 8, 6);
-  const crowdMat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
-  const seats = [];
-  for (let r = 0; r < 5; r++) {
-    const step = new THREE.Mesh(new THREE.BoxGeometry(70, 1.2 + r * 1.2, 2), standMat);
-    step.position.set(0, (1.2 + r * 1.2) / 2, r * 2); step.castShadow = step.receiveShadow = true; stand.add(step);
-    for (let c = 0; c < 64; c++) seats.push([-33 + c * 1.05 + (Math.random() - .5) * 0.3, 1.2 + r * 1.2 + 0.5, r * 2]);
-  }
-  const crowd = new THREE.InstancedMesh(crowdGeo, crowdMat, seats.length);
-  const palette = ["#f87171", "#fbbf24", "#60a5fa", "#f472b6", "#ffffff", "#34d399", "#a78bfa", "#fb923c"].map((c) => new THREE.Color(c));
-  seats.forEach((s, k) => crowd.setColorAt(k, palette[k % palette.length]));
-  stand.add(crowd);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(72, 0.4, 12), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.6 }));
-  roof.position.set(0, 9.5, 4); roof.castShadow = true; stand.add(roof);
-  for (const x of [-34, 34]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 9.5, 0.6), standMat); p.position.set(x, 4.75, 9); stand.add(p); }
+  const { group: stand, crowd } = makeStand(70, { rows: 6, seatColor: 0xb91c1c });
   const sp = at(0.97, TW / 2 + 9.5);
   stand.position.set(sp.x + 6, 0, sp.z); stand.rotation.y = -at(0.97).a; scene.add(stand);
 
@@ -202,24 +177,18 @@ function buildWorld() {
     if (Math.hypot(x - stand.position.x, z - stand.position.z) < 42) continue;
     trees.push([x, z, 0.8 + Math.random() * 0.8]);
   }
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.5, 2.4, 6), new THREE.MeshStandardMaterial({ color: 0x78350f }), trees.length);
-  const leaves = new THREE.InstancedMesh(new THREE.ConeGeometry(2.6, 6.5, 8), new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 }), trees.length);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sv = new THREE.Vector3();
-  trees.forEach(([x, z, s], k) => {
-    m4.compose(v.set(x, 1.2 * s, z), q, sv.set(s, s, s)); trunk.setMatrixAt(k, m4);
-    m4.compose(v.set(x, (2.4 + 3.25) * s, z), q, sv.set(s, s, s)); leaves.setMatrixAt(k, m4);
-    leaves.setColorAt(k, new THREE.Color().setHSL(0.3 + Math.random() * 0.06, 0.6, 0.25 + Math.random() * 0.12));
-  });
-  trunk.castShadow = leaves.castShadow = true;
-  scene.add(trunk, leaves);
+  leafTrees(scene, trees.map(([x, z, s]) => [x, 0, z, s * 1.1]));
+  // 먼 언덕
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5b7a4a, roughness: 1 });
+  for (let k = 0; k < 16; k++) { const a = Math.random() * Math.PI * 2, d = 330 + Math.random() * 100; const hl = new THREE.Mesh(new THREE.SphereGeometry(50 + Math.random() * 40, 16, 10), hillMat); hl.scale.y = 0.25 + Math.random() * 0.15; hl.position.set(Math.cos(a) * d, -5, Math.sin(a) * d); scene.add(hl); }
 
   // 트랙 옆 깃발
   for (let k = 1; k < 14; k++) { // 결승선 근처는 비워서 결승 카메라를 가리지 않게
     const p = at(k / 14 + 0.035, (k % 2 ? 1 : -1) * (TW / 2 + 4));
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 6, 6), new THREE.MeshStandardMaterial({ color: 0xe5e7eb }));
-    pole.position.set(p.x, 3, p.z); scene.add(pole);
+    pole.position.set(p.x, 3, p.z); pole.castShadow = true; scene.add(pole);
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.5), new THREE.MeshStandardMaterial({ color: new THREE.Color(STORIES[k % N].color), side: THREE.DoubleSide }));
-    flag.position.set(p.x + 1.2, 5.2, p.z); scene.add(flag);
+    flag.position.set(p.x + 1.2, 5.2, p.z); flag.castShadow = true; scene.add(flag);
   }
 
   // 먼지 입자
@@ -229,7 +198,7 @@ function buildWorld() {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: 0xe7e5e4, transparent: true, opacity: 0, depthWrite: false }));
     s.visible = false; scene.add(s); puffs.push({ s, life: 0 });
   }
-  return { crowd, seats, puffs, karts: [], bananas: [] };
+  return { crowd, puffs, karts: [], bananas: [], sun };
 }
 
 // ---------------------------------------------------------------- 레이스
@@ -259,11 +228,11 @@ function ensureRenderer() {
     glCanvas.style.cssText = "position:fixed;display:none;";
     document.body.insertBefore(glCanvas, document.getElementById("cv"));
     renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, powerPreference: "high-performance" });
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    camera = new THREE.PerspectiveCamera(50, W / H, 0.5, 900);
+    camera = new THREE.PerspectiveCamera(50, W / H, 0.5, 6000);
+    scene = new THREE.Scene();
+    q = setupQuality(renderer, scene, camera, "3D 카트 레이스");   // 그림자·톤매핑·후처리 (화질 "보통"이면 가볍게)
     world = buildWorld();
+    q.sun = world.sun;
     return true;
   } catch (e) {
     console.error(e);
@@ -273,6 +242,7 @@ function ensureRenderer() {
 
 function start(votes, final) {
   ensureRenderer();
+  q.reset();
   // 카트 다시 만들기 (얼굴 사진이 바뀌었을 수 있어서)
   world.karts.forEach((k) => scene.remove(k.g));
   world.karts = STORIES.map((_, i) => { const k = makeKart(i); scene.add(k.g); return k; });
@@ -414,10 +384,10 @@ function placeKarts(dt) {
     if (b.hit > 1) b.m.visible = false;
   });
   // 관중 들썩
-  const m4 = new THREE.Matrix4();
-  const hype = st.phase === "freeze" || st.phase === "after" || st.lastLap ? 1 : 0.35;
-  world.seats.forEach(([x, y, z], k) => { m4.makeTranslation(x, y + Math.max(0, Math.sin(t * 9 + k * 1.3)) * 0.4 * hype, z); world.crowd.setMatrixAt(k, m4); });
-  world.crowd.instanceMatrix.needsUpdate = true;
+  world.crowd.jump(t, st.phase === "freeze" || st.phase === "after" || st.lastLap ? 1 : 0.35);
+  // 그림자가 카트들 근처에서 선명하도록 해가 무리를 따라감
+  const c = st.order.slice(0, 4).reduce((a, i) => { const p = kartPos(i); a.x += p.x / 4; a.z += p.z / 4; return a; }, { x: 0, z: 0 });
+  world.sun.follow(c.x, 0, c.z);
 }
 
 // ---------------------------------------------------------------- 중계 카메라
@@ -549,20 +519,21 @@ function drawHUD(dt) {
 
 function fitCanvas() {
   const w = Math.round(W * view.s), h = Math.round(H * view.s);
-  const pr = Math.min(view.dpr, 1.5);
-  if (glCanvas.dataset.size !== `${w}x${h}x${pr}`) {
-    glCanvas.dataset.size = `${w}x${h}x${pr}`;
-    renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
+  const pr = q.pixelRatio(view.dpr), key = `${w}x${h}x${pr}${q.key()}`;
+  if (glCanvas.dataset.size !== key) {
+    glCanvas.dataset.size = key;
+    q.resize(w, h, pr);
     Object.assign(glCanvas.style, { left: view.x + "px", top: view.y + "px", width: w + "px", height: h + "px" });
   }
 }
 
 function frame(dt) {
+  q.watch(dt, st.phase === "count" && st.t > -2.6);
   update(dt);
   placeKarts(dt);
   camera3(dt);
   fitCanvas();
-  renderer.render(scene, camera);
+  q.render(dt);
   drawHUD(dt);
   return st.done;
 }
@@ -570,6 +541,6 @@ function frame(dt) {
 // WebGL 을 못 쓰는 컴퓨터면 이 모드는 목록에 나오지 않아요 (달리기만 남음)
 const glOK = (() => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch (e) { return false; } })();
 if (glOK) {
-  MODES.kart = { label: "🏎️ 3D 카트 레이스", desc: "바나나·부스터 한 바퀴 승부", transparent: true, start, frame, stop };
+  MODES.kart = { label: "🏎️ 3D 카트 레이스", desc: "고화질! 바나나·부스터 한 바퀴 승부", transparent: true, start, frame, stop };
   renderModes();
 }
