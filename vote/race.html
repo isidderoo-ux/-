@@ -116,6 +116,7 @@
         <button class="sub" id="startDemo">🧪 연습 (가짜 결과)</button>
         <button class="sub" id="fsBtn">⛶ 전체 화면</button>
         <button class="sub" id="soundBtn"></button>
+        <button class="sub" id="qualityBtn"></button>
       </div>
       <div class="admin">
         <span>관리자 번호 <input id="pin" type="password" inputmode="numeric" autocomplete="off" /></span>
@@ -342,6 +343,14 @@ const sfx = {
   fanfare: () => [523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, i === 5 ? .9 : .22, "square", .14, i * .16)),
 };
 function syncSoundBtn() { $("soundBtn").textContent = soundOn ? "🔊 소리 켜짐" : "🔇 소리 꺼짐"; }
+// 3D 고화질(빛 번짐·심도 등). 느린 노트북이면 "보통"으로 (바꾼 뒤 새로고침)
+function syncQualityBtn() { $("qualityBtn").textContent = (localStorage.getItem("vote.quality") || "high") === "high" ? "🎨 화질: 높음" : "🎨 화질: 보통"; }
+$("qualityBtn").onclick = () => {
+  const next = (localStorage.getItem("vote.quality") || "high") === "high" ? "normal" : "high";
+  localStorage.setItem("vote.quality", next); syncQualityBtn();
+  if (confirm("화질 설정은 새로고침하면 적용돼요. 지금 새로고침할까요?")) location.reload();
+};
+syncQualityBtn();
 $("soundBtn").onclick = () => { soundOn = !soundOn; localStorage.setItem("vote.sound", soundOn ? "on" : "off"); syncSoundBtn(); if (soundOn) sfx.count(); };
 syncSoundBtn();
 
@@ -651,7 +660,7 @@ function renderModes() {
 </script>
 <script src="mode-run.js?v=20261216e"></script>
 <script type="module" src="mode-kart3d.js?v=20261216e"></script>
-<script type="module" src="mode-run3d.js?v=20261216f"></script>
+<script type="module" src="mode-run3d.js?v=20261217hq"></script>
 <script type="module" src="mode-rocket3d.js?v=20261216a"></script>
 <script type="module" src="mode-horse3d.js?v=20261217a"></script>
 <script type="module" src="mode-swim3d.js?v=20261217a"></script>
