@@ -541,7 +541,7 @@ function drawHUD(dt) {
   ctx.fillStyle = "rgba(255,255,255,.2)"; roundRect(ctx, W / 2 - 240, 64, 480, 12, 6); ctx.fill();
   ctx.fillStyle = "#4ade80"; roundRect(ctx, W / 2 - 240, 64, Math.max(12, 480 * Math.min(1, Math.max(0, st.t) / RACE_SECONDS)), 12, 6); ctx.fill();
   ctx.fillStyle = "#fff"; ctx.font = "30px Jua"; ctx.textAlign = "center";
-  ctx.fillText(st.phase === "race" ? `🚀 사연 로켓 레이스 · ${left.toFixed(1)}초` : st.phase === "count" ? "🚀 사연 로켓 레이스 · 발사 준비" : "🏁 결승!", W / 2, 44);
+  ctx.fillText(st.phase === "race" ? `🚀 ${ITEM} 로켓 레이스 · ${left.toFixed(1)}초` : st.phase === "count" ? `🚀 ${ITEM} 로켓 레이스 · 발사 준비` : "🏁 결승!", W / 2, 44);
   if (st.phase === "count" && st.t > -3) {
     const c = Math.ceil(-st.t), frac = (-st.t) % 1;
     ctx.save(); ctx.translate(W / 2 + 120, H / 2); ctx.scale(1 + frac * .5, 1 + frac * .5); bigText(ctx, c, 0, 0, 240, "#fde047", 18); ctx.restore();

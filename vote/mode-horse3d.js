@@ -75,7 +75,7 @@ function build(scene, camera, renderer, q) {
 
   // 안쪽: 전광판, 연못, 나무
   const frameM = mat(0x18181b, 0.5, 0.6);
-  const screen = new THREE.MeshBasicMaterial({ map: signTex("🐎 사연 경마 대회", { size: 130 }), toneMapped: false });
+  const screen = new THREE.MeshBasicMaterial({ map: signTex(`🐎 ${ITEM} 경마 대회`, { size: 130 }), toneMapped: false });
   const board = new THREE.Mesh(new THREE.BoxGeometry(40, 9, 0.6), [frameM, frameM, frameM, frameM, screen, screen]);
   board.position.set(-10, 14, 6); board.castShadow = true; scene.add(board);
   for (const x of [-26, 6]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.8, 14, 0.8), frameM); pl.position.set(x, 7, 6.5); pl.castShadow = true; scene.add(pl); }
@@ -222,7 +222,7 @@ const shots = {
 };
 
 registerRace({
-  key: "horse3d", label3: "🐎 3D 경마", desc: "고화질! 한 바퀴 승부, 사진 판정까지!", hq: true, icon: "🐎", title: "사연 경마",
+  key: "horse3d", label3: "🐎 3D 경마", desc: "고화질! 한 바퀴 승부, 사진 판정까지!", hq: true, icon: "🐎", title: `${ITEM} 경마`,
   build, reset, place, shots,
   startShot: "gate", startLen: 2.4, firstShot: "side", finishShot: "finish", shotCycle: ["side", "front", "heli", "behind", "rail"],
   label: (w, st, i) => { const h = w.horses[i]; const p = h.root.position; return V(p.x, p.y + 7.4, p.z); },

@@ -18,6 +18,9 @@
  *  - 결과 화면에서 [레이스 시작]을 누르면 투표가 자동으로 마감됩니다. (관리자 번호 필요)
  *  - 리허설 후에는 결과 화면의 [🗑️ 투표 초기화] 버튼(관리자 번호 필요)을 누르거나
  *    편집기에서 "resetVotes" 를 실행하면 기록이 지워지고 투표가 다시 열립니다.
+ *  - 주제를 여러 개 만들어 동시에 투표할 수 있습니다. 결과 화면의 [➕ 새 주제] (관리자 번호 필요)
+ *    주제마다 투표 주소(…/vote/?t=주제코드)·QR·표·사연이 따로이고, 시트에는 "투표_코드", "사연_코드" 탭이 생깁니다.
+ *    주소에 ?t= 가 없으면 지금까지 쓰던 기본 주제("투표", "사연" 탭)입니다.
  *  - 사연(이름/제목/내용)은 결과 화면의 [✏️ 사연 수정] 버튼(관리자 번호 필요)이나
  *    시트의 "사연" 탭에서 고칠 수 있습니다. 투표 화면은 열릴 때마다 최신 사연을 불러옵니다.
  *
@@ -27,57 +30,120 @@
 const ADMIN_PIN = "0000"; // ★ 꼭 바꾸세요
 const VOTE_SHEET = "투표";
 const VOTE_HEADERS = ["시간", "사연번호", "기기ID", "회차"];
-const STORY_COUNT = 7;
+const STORY_COUNT = 7; // 기본 주제의 사연 수
 const STORY_SHEET = "사연";
 const STORY_HEADERS = ["번호", "이름", "제목", "내용"];
+const MAX_TOPICS = 30;
 
 function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
-    if (d.action === "vote") return json(castVote(d));
-    if (d.action === "status") return json(status());
-    if (d.action === "stats") return json(stats(d));
-    if (d.action === "saveStories") return json(saveStories(d));
-    if (d.action === "close" || d.action === "open") return json(setOpen(d, d.action === "open"));
-    if (d.action === "reset") return json(resetFromScreen(d));
+    if (d.action === "topics") return json({ ok: true, topics: topics() });
+    if (d.action === "createTopic") return json(createTopic(d));
+    const t = topicOf(d);
+    if (!t) return json({ ok: false, error: "notopic" });
+    if (d.action === "vote") return json(castVote(t, d));
+    if (d.action === "status") return json(status(t));
+    if (d.action === "stats") return json(stats(t, d));
+    if (d.action === "saveStories") return json(saveStories(t, d));
+    if (d.action === "close" || d.action === "open") return json(setOpen(t, d, d.action === "open"));
+    if (d.action === "reset") return json(resetFromScreen(t, d));
+    if (d.action === "deleteTopic") return json(deleteTopic(t, d));
     return json({ ok: false, error: "unknown" });
   } catch (err) {
     return json({ ok: false, error: String(err) });
   }
 }
 
+// ---------------------------------------------------------------------
+//  주제: 기본 주제는 id "" (예전 시트 그대로), 나머지는 소문자·숫자 코드
+// ---------------------------------------------------------------------
 function props() { return PropertiesService.getScriptProperties(); }
-function round() { return Number(props().getProperty("round") || "1"); }
-function isOpen() { return props().getProperty("closed") !== "1"; }
+function topics() {
+  try { return JSON.parse(props().getProperty("topics") || "[]"); } catch (e) { return []; }
+}
+function saveTopicList(list) { props().setProperty("topics", JSON.stringify(list)); }
+function topicOf(d) {
+  const id = String(d.topic || "");
+  if (!id) return { id: "", count: STORY_COUNT };
+  if (!/^[a-z0-9]{1,12}$/.test(id)) return null;
+  return topics().filter((x) => x.id === id)[0] || null;
+}
+const sfx = (t) => (t.id ? "_" + t.id : "");
+function round(t) { return Number(props().getProperty("round" + sfx(t)) || "1"); }
+function isOpen(t) { return props().getProperty("closed" + sfx(t)) !== "1"; }
+const pinOk = (d) => String(d.pin || "") === ADMIN_PIN;
 
-function status() {
-  return { ok: true, open: isOpen(), round: round(), stories: readStories() };
+function createTopic(d) {
+  if (!pinOk(d)) return { ok: false, error: "pin" };
+  const title = safeText(d.title, 40), sub = safeText(d.sub, 80), count = Number(d.count);
+  if (!title || !(count >= 2 && count <= 7 && count % 1 === 0)) return { ok: false, error: "invalid" };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return { ok: false, error: "busy" };
+  try {
+    const list = topics();
+    if (list.length >= MAX_TOPICS) return { ok: false, error: "full" };
+    let id;
+    do { id = Utilities.getUuid().replace(/[^a-z0-9]/g, "").slice(0, 6); } while (!/^[a-z]/.test(id) || list.some((x) => x.id === id));
+    const t = { id: id, title: title, sub: sub, count: count };
+    list.push(t);
+    saveTopicList(list);
+    return { ok: true, topic: t, topics: list };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
-/** "사연" 탭 읽기 (30초 캐시). 비어 있으면 null → 화면은 data.js 의 사연을 씁니다 */
-function readStories() {
+/** 주제 삭제: 목록에서 빼고 그 주제의 탭과 설정을 지웁니다 (기본 주제는 삭제 불가) */
+function deleteTopic(t, d) {
+  if (!pinOk(d)) return { ok: false, error: "pin" };
+  if (!t.id) return { ok: false, error: "main" };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return { ok: false, error: "busy" };
+  try {
+    saveTopicList(topics().filter((x) => x.id !== t.id));
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    [VOTE_SHEET + sfx(t), STORY_SHEET + sfx(t)].forEach((n) => { const sh = ss.getSheetByName(n); if (sh) ss.deleteSheet(sh); });
+    props().deleteProperty("round" + sfx(t));
+    props().deleteProperty("closed" + sfx(t));
+  } finally {
+    lock.releaseLock();
+  }
+  CacheService.getScriptCache().remove("stories" + sfx(t));
+  return { ok: true, topics: topics() };
+}
+
+function status(t) {
+  const out = { ok: true, open: isOpen(t), round: round(t), stories: readStories(t) };
+  if (t.id) out.topic = t;
+  return out;
+}
+
+/** "사연" 탭 읽기 (30초 캐시). 비어 있으면 null → 화면은 기본값을 씁니다 */
+function readStories(t) {
   const cache = CacheService.getScriptCache();
-  const hit = cache.get("stories");
+  const key = "stories" + sfx(t);
+  const hit = cache.get(key);
   if (hit) return hit === "none" ? null : JSON.parse(hit);
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(STORY_SHEET);
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(STORY_SHEET + sfx(t));
   let list = null;
   if (sheet && sheet.getLastRow() > 1) {
     list = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getDisplayValues()
       .map((r) => ({ id: Number(r[0]), name: r[1], title: r[2], text: r[3] }))
-      .filter((s) => s.id >= 1 && s.id <= STORY_COUNT && (s.name || s.title || s.text));
+      .filter((s) => s.id >= 1 && s.id <= t.count && (s.name || s.title || s.text));
     if (!list.length) list = null;
   }
   const str = list ? JSON.stringify(list) : "none";
-  if (str.length < 90000) cache.put("stories", str, 30);
+  if (str.length < 90000) cache.put(key, str, 30);
   return list;
 }
 
-/** 결과 화면에서 사연 저장 (관리자 번호 필요) */
-function saveStories(d) {
-  if (String(d.pin || "") !== ADMIN_PIN) return { ok: false, error: "pin" };
+/** 결과 화면에서 사연 저장 (관리자 번호 필요). 새 주제는 주제 제목·안내 문구도 함께 */
+function saveStories(t, d) {
+  if (!pinOk(d)) return { ok: false, error: "pin" };
   const list = Array.isArray(d.stories) ? d.stories : [];
   const rows = [];
-  for (let i = 1; i <= STORY_COUNT; i++) {
+  for (let i = 1; i <= t.count; i++) {
     const s = list.filter((x) => Number(x && x.id) === i)[0];
     if (!s) return { ok: false, error: "invalid" };
     rows.push([i, safeText(s.name, 20), safeText(s.title, 40), safeText(s.text, 1500)]);
@@ -85,14 +151,22 @@ function saveStories(d) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return { ok: false, error: "busy" };
   try {
-    const sheet = getStorySheet();
+    const sheet = getStorySheet(t);
     if (sheet.getLastRow() > 1) sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).clearContent();
     sheet.getRange(2, 1, rows.length, 4).setValues(rows);
+    if (t.id && d.title) {
+      const all = topics();
+      all.forEach((x) => { if (x.id === t.id) { x.title = safeText(d.title, 40); x.sub = safeText(d.sub, 80); } });
+      saveTopicList(all);
+      t = all.filter((x) => x.id === t.id)[0] || t;
+    }
   } finally {
     lock.releaseLock();
   }
-  CacheService.getScriptCache().remove("stories");
-  return { ok: true, stories: readStories() };
+  CacheService.getScriptCache().remove("stories" + sfx(t));
+  const out = { ok: true, stories: readStories(t) };
+  if (t.id) out.topic = t;
+  return out;
 }
 
 /** 시트 수식으로 해석되지 않게 */
@@ -101,11 +175,12 @@ function safeText(v, max) {
   return /^[=+\-@]/.test(s) ? "'" + s : s;
 }
 
-function getStorySheet() {
+function getStorySheet(t) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName(STORY_SHEET);
+  const name = STORY_SHEET + sfx(t || { id: "" });
+  let sheet = ss.getSheetByName(name);
   if (!sheet) {
-    sheet = ss.insertSheet(STORY_SHEET);
+    sheet = ss.insertSheet(name);
     sheet.appendRow(STORY_HEADERS);
     sheet.setFrozenRows(1);
     sheet.getRange("A1:D1").setFontWeight("bold").setBackground("#fef3c7");
@@ -115,16 +190,16 @@ function getStorySheet() {
   return sheet;
 }
 
-function castVote(d) {
+function castVote(t, d) {
   const story = Number(d.story);
   const device = String(d.device || "");
-  if (!(story >= 1 && story <= STORY_COUNT && story % 1 === 0) || !/^D-[0-9A-Z]{8}$/.test(device)) {
+  if (!(story >= 1 && story <= t.count && story % 1 === 0) || !/^D-[0-9A-Z]{8}$/.test(device)) {
     return { ok: false, error: "invalid" };
   }
-  if (!isOpen()) return { ok: false, error: "closed" };
-  const r = round();
+  if (!isOpen(t)) return { ok: false, error: "closed" };
+  const r = round(t);
   const cache = CacheService.getScriptCache();
-  const key = "v" + r + ":" + device;
+  const key = "v" + sfx(t) + r + ":" + device;
   const prev = cache.get(key);
   if (prev) return { ok: true, duplicate: true, story: Number(prev), round: r };
 
@@ -132,7 +207,7 @@ function castVote(d) {
   if (!lock.tryLock(20000)) return { ok: false, error: "busy" };
   try {
     const time = Utilities.formatDate(new Date(), "Asia/Seoul", "HH:mm:ss");
-    getVoteSheet().appendRow([time, story, device, r]);
+    getVoteSheet(t).appendRow([time, story, device, r]);
   } finally {
     lock.releaseLock();
   }
@@ -141,17 +216,17 @@ function castVote(d) {
 }
 
 /** 기기마다 첫 표만 세기 */
-function tally() {
-  const sheet = getVoteSheet();
+function tally(t) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(VOTE_SHEET + sfx(t));
   const counts = [];
-  for (let i = 0; i < STORY_COUNT; i++) counts.push(0);
-  const r = round();
+  for (let i = 0; i < t.count; i++) counts.push(0);
+  const r = round(t);
   const seen = {};
   let total = 0;
-  if (sheet.getLastRow() > 1) {
+  if (sheet && sheet.getLastRow() > 1) {
     sheet.getRange(2, 2, sheet.getLastRow() - 1, 3).getValues().forEach((row) => {
       const s = Number(row[0]), dev = row[1];
-      if (Number(row[2]) !== r || !dev || seen[dev] || !(s >= 1 && s <= STORY_COUNT)) return;
+      if (Number(row[2]) !== r || !dev || seen[dev] || !(s >= 1 && s <= t.count)) return;
       seen[dev] = true;
       counts[s - 1]++;
       total++;
@@ -161,62 +236,67 @@ function tally() {
 }
 
 /** 관리자 번호가 맞으면 사연별 득표, 아니면 총 참여 수만 */
-function stats(d) {
-  const t = tally();
-  const out = { ok: true, total: t.total, open: isOpen(), round: round() };
-  if (String(d.pin || "") === ADMIN_PIN) out.counts = t.counts;
+function stats(t, d) {
+  const n = tally(t);
+  const out = { ok: true, total: n.total, open: isOpen(t), round: round(t) };
+  if (pinOk(d)) out.counts = n.counts;
   else if (d.pin) out.pinError = true;
   return out;
 }
 
-function setOpen(d, open) {
-  if (String(d.pin || "") !== ADMIN_PIN) return { ok: false, error: "pin" };
-  if (open) props().deleteProperty("closed");
-  else props().setProperty("closed", "1");
-  return status();
+function setOpen(t, d, open) {
+  if (!pinOk(d)) return { ok: false, error: "pin" };
+  if (open) props().deleteProperty("closed" + sfx(t));
+  else props().setProperty("closed" + sfx(t), "1");
+  return status(t);
 }
 
-/** 결과 화면의 [투표 초기화] 버튼: 관리자 번호가 맞으면 resetVotes 와 같은 일을 합니다 */
-function resetFromScreen(d) {
-  if (String(d.pin || "") !== ADMIN_PIN) return { ok: false, error: "pin" };
+/** 결과 화면의 [투표 초기화] 버튼: 그 주제의 기록을 지우고 새 회차로 다시 엽니다 */
+function resetFromScreen(t, d) {
+  if (!pinOk(d)) return { ok: false, error: "pin" };
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return { ok: false, error: "busy" };
   try {
-    resetVotes();
+    resetTopic(t);
   } finally {
     lock.releaseLock();
   }
-  return status();
+  return status(t);
+}
+
+function resetTopic(t) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(VOTE_SHEET + sfx(t));
+  if (sheet && sheet.getLastRow() > 1) sheet.deleteRows(2, sheet.getLastRow() - 1);
+  props().setProperty("round" + sfx(t), String(round(t) + 1));
+  props().deleteProperty("closed" + sfx(t));
 }
 
 /** 처음 한 번 편집기에서 실행: 탭 만들기 */
 function setup() {
-  getVoteSheet();
-  getStorySheet();
+  getVoteSheet({ id: "" });
+  getStorySheet({ id: "" });
 }
 
-/** 리허설 후 편집기에서 실행: 기록을 지우고 새 회차로 투표를 다시 엽니다 */
+/** 리허설 후 편집기에서 실행: 기본 주제의 기록을 지우고 새 회차로 투표를 다시 엽니다 */
 function resetVotes() {
-  const sheet = getVoteSheet();
-  if (sheet.getLastRow() > 1) sheet.deleteRows(2, sheet.getLastRow() - 1);
-  props().setProperty("round", String(round() + 1));
-  props().deleteProperty("closed");
+  resetTopic({ id: "", count: STORY_COUNT });
 }
 
-function getVoteSheet() {
+function getVoteSheet(t) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName(VOTE_SHEET);
+  const name = VOTE_SHEET + sfx(t);
+  let sheet = ss.getSheetByName(name);
   if (!sheet) {
-    sheet = ss.insertSheet(VOTE_SHEET);
+    sheet = ss.insertSheet(name);
     sheet.appendRow(VOTE_HEADERS);
     sheet.setFrozenRows(1);
     sheet.getRange("A:A").setNumberFormat("@");
     const first = ss.getSheetByName("시트1") || ss.getSheetByName("Sheet1");
     if (first && first.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(first);
   }
-  if (!ss.getSheetByName("투표 요약")) {
+  if (!t.id && !ss.getSheetByName("투표 요약")) {
     const v = ss.insertSheet("투표 요약", 0);
-    v.getRange("A1").setValue("사연별 득표 (기기당 첫 표만, 현재 회차)").setFontWeight("bold").setFontSize(14);
+    v.getRange("A1").setValue("기본 주제 사연별 득표 (현재 회차)").setFontWeight("bold").setFontSize(14);
     v.getRange("A3:B3").setValues([["사연번호", "득표"]]).setFontWeight("bold").setBackground("#fef3c7");
     for (let i = 1; i <= STORY_COUNT; i++) {
       v.getRange(3 + i, 1).setValue(i);
