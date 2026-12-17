@@ -2,8 +2,8 @@
 //  · 타원형 경마장 한 바퀴. 출발 게이트가 열리면 7마리가 동시에 뛰쳐나갑니다
 //  · 졸라맨 기수가 말을 타고, "휘청!"·"채찍질!"로 순위가 바뀌고
 //  · 마지막 직선에서 사진 판정과 함께 실제 득표 순서대로 결승선을 통과합니다
-import { THREE, registerRace, canvasTex, signTex, numTex, mat, rnd, V, makeStick, cheer, makePuffs } from "./mode3d-engine.js?v=20261217hq";
-import { sunDir, addSky, addSun, grassMaterial, bumpy, makeStand, leafTrees, shadows } from "./mode3d-hq.js?v=20261217hq";
+import { THREE, registerRace, canvasTex, signTex, numTex, mat, rnd, V, makeStick, cheer, makePuffs } from "./mode3d-engine.js?v=20261217hq2";
+import { sunDir, addSky, addSun, grassMaterial, bumpy, makeStand, leafTrees, shadows } from "./mode3d-hq.js?v=20261217hq2";
 
 const L = 110, R = 38, LANE = 2.5, R0 = R + 2;              // 직선 길이, 안쪽 반지름, 레인 폭
 const TOTAL = 2 * L + 2 * Math.PI * R;                      // 한 바퀴 (안쪽 기준)

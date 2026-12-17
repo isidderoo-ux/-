@@ -3,7 +3,7 @@
 //  · 바나나 스핀, 부스터로 순위가 바뀌고, 중계 카메라가 여러 각도로 잡아줍니다
 //  · 실제 득표 순서대로 결승선을 통과합니다
 import * as THREE from "./lib/three.min.js";
-import { sunDir, addSky, addSun, grassMaterial, bumpy, makeStand, leafTrees, faceSprite, headShadow, setupQuality } from "./mode3d-hq.js?v=20261217hq";
+import { sunDir, addSky, addSun, grassMaterial, bumpy, makeStand, leafTrees, faceSprite, headShadow, setupQuality } from "./mode3d-hq.js?v=20261217hq2";
 
 const SUN = sunDir(44, 135);
 

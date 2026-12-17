@@ -4,7 +4,7 @@
 //  · 실시간 순위판, 역전 배너, 이름표, 사건 팝업, 중계 카메라 전환
 //  · 각 모드는 경기장(build), 선수 배치(place), 카메라 위치(shots)만 만들면 됩니다
 import * as THREE from "./lib/three.min.js";
-import { setupQuality, faceSprite, headShadow } from "./mode3d-hq.js?v=20261217hq";
+import { setupQuality, faceSprite, headShadow } from "./mode3d-hq.js?v=20261217hq2";
 export { THREE };
 
 // ---------------------------------------------------------------- 도우미
