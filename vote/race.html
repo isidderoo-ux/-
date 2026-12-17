@@ -520,6 +520,22 @@ function drawFace(g, i, x, y, r, ring = 5, glow = false) {
   if (glow) g.restore();
   g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.clip(); g.drawImage(faces[i], x - r, y - r, r * 2, r * 2); g.restore();
 }
+// 3D 모드 공통: 왼쪽 실시간 순위판 (순위 번호 · 얼굴 · 이름만, 화면을 덜 가리게 작게)
+function drawRankBoard(g, st, dt, icon) {
+  const x0 = 20, top = 70, rowH = 64, w = 236;
+  g.textBaseline = "middle";
+  g.fillStyle = "rgba(15,23,42,.6)"; roundRect(g, x0, top, w, 52 + N * rowH + 8, 22); g.fill();
+  g.fillStyle = "#fde047"; g.font = "26px Jua"; g.textAlign = "left"; g.fillText(`${icon} 순위`, x0 + 18, top + 28);
+  for (let i = 0; i < N; i++) {
+    const r = st.order.indexOf(i);
+    st.slot[i] += (r - st.slot[i]) * Math.min(1, dt * 7);
+    const y = top + 52 + st.slot[i] * rowH + rowH / 2;
+    g.fillStyle = r === 0 ? "rgba(253,224,71,.28)" : "rgba(255,255,255,.07)"; roundRect(g, x0 + 8, y - 27, w - 16, 54, 16); g.fill();
+    g.fillStyle = r === 0 ? "#fde047" : "#fff"; g.font = "30px Jua"; g.textAlign = "center"; g.fillText(r + 1, x0 + 34, y + 1);
+    drawFace(g, i, x0 + 82, y, 21, 4);
+    g.fillStyle = "#fff"; g.font = "24px Jua"; g.textAlign = "left"; g.fillText(STORIES[i].name, x0 + 112, y + 1, w - 124);
+  }
+}
 const MODES = {};
 let modeKey = localStorage.getItem("vote.mode") || "kart";
 // 고른 방식이 없으면(예: 3D를 못 쓰는 컴퓨터) 카트 → 달리기 순으로
@@ -685,12 +701,12 @@ function renderModes() {
 }
 </script>
 <script src="mode-run.js?v=20261216e"></script>
-<script type="module" src="mode-kart3d.js?v=20261217hq2"></script>
-<script type="module" src="mode-run3d.js?v=20261217hq"></script>
-<script type="module" src="mode-rocket3d.js?v=20261216a"></script>
-<script type="module" src="mode-horse3d.js?v=20261217hq2"></script>
-<script type="module" src="mode-swim3d.js?v=20261217hq2"></script>
-<script type="module" src="mode-sled3d.js?v=20261217hq2"></script>
+<script type="module" src="mode-kart3d.js?v=20261217rb"></script>
+<script type="module" src="mode-run3d.js?v=20261217rb"></script>
+<script type="module" src="mode-rocket3d.js?v=20261217rb"></script>
+<script type="module" src="mode-horse3d.js?v=20261217rb"></script>
+<script type="module" src="mode-swim3d.js?v=20261217rb"></script>
+<script type="module" src="mode-sled3d.js?v=20261217rb"></script>
 <script>
 (async () => {
   renderModes();
