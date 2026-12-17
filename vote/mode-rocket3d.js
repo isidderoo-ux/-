@@ -526,19 +526,7 @@ function drawHUD(dt) {
     ctx.save(); ctx.globalAlpha = Math.min(1, 2 * (1.2 - p.t)); bigText(ctx, p.text, s.x, s.y - p.t * 50, 44, p.color, 10); ctx.restore();
   });
   // 왼쪽 실시간 순위 + 고도계
-  const x0 = 24, top = 120;
-  ctx.fillStyle = "rgba(15,23,42,.72)"; roundRect(ctx, x0, top - 70, 370, 7 * 96 + 90, 26); ctx.fill();
-  ctx.fillStyle = "#fde047"; ctx.font = "34px Jua"; ctx.textAlign = "left"; ctx.fillText("🚀 실시간 순위", x0 + 24, top - 30);
-  for (let i = 0; i < N; i++) {
-    const r = st.order.indexOf(i);
-    st.slot[i] += (r - st.slot[i]) * Math.min(1, dt * 7);
-    const y = top + 45 + st.slot[i] * 96;
-    ctx.fillStyle = r === 0 ? "rgba(253,224,71,.25)" : "rgba(255,255,255,.08)"; roundRect(ctx, x0 + 12, y - 42, 346, 84, 20); ctx.fill();
-    ctx.fillStyle = r === 0 ? "#fde047" : "#fff"; ctx.font = "38px Jua"; ctx.textAlign = "center"; ctx.fillText(r + 1, x0 + 50, y + 2);
-    drawFace(ctx, i, x0 + 120, y, 31, 5);
-    ctx.fillStyle = "#fff"; ctx.font = "28px Jua"; ctx.textAlign = "left"; ctx.fillText(STORIES[i].name, x0 + 164, y - 10, 180);
-    ctx.fillStyle = "rgba(255,255,255,.65)"; ctx.font = "18px Jua"; ctx.fillText(STORIES[i].title, x0 + 164, y + 20, 180);
-  }
+  drawRankBoard(ctx, st, dt, "🚀");
   // 오른쪽 고도계
   const gx = W - 70, gy0 = H - 120, gy1 = 150;
   ctx.fillStyle = "rgba(15,23,42,.6)"; roundRect(ctx, gx - 34, gy1 - 50, 68, gy0 - gy1 + 90, 20); ctx.fill();
@@ -556,15 +544,15 @@ function drawHUD(dt) {
   ctx.fillText(st.phase === "race" ? `🚀 사연 로켓 레이스 · ${left.toFixed(1)}초` : st.phase === "count" ? "🚀 사연 로켓 레이스 · 발사 준비" : "🏁 결승!", W / 2, 44);
   if (st.phase === "count" && st.t > -3) {
     const c = Math.ceil(-st.t), frac = (-st.t) % 1;
-    ctx.save(); ctx.translate(W / 2 + 180, H / 2); ctx.scale(1 + frac * .5, 1 + frac * .5); bigText(ctx, c, 0, 0, 240, "#fde047", 18); ctx.restore();
+    ctx.save(); ctx.translate(W / 2 + 120, H / 2); ctx.scale(1 + frac * .5, 1 + frac * .5); bigText(ctx, c, 0, 0, 240, "#fde047", 18); ctx.restore();
   }
   if (st.banner) {
     const b = st.banner; b.t += dt;
     const a = b.t < 0.15 ? b.t / 0.15 : Math.max(0, 1 - (b.t - 0.9) / 0.4);
     if (a <= 0) st.banner = null;
-    else { ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2 + 180, 220); const sc = b.t < 0.15 ? 0.6 + b.t / 0.15 * 0.6 : 1.2 - Math.min(0.2, b.t - 0.15); ctx.scale(sc, sc); bigText(ctx, b.text, 0, 0, 100, b.color, 16); ctx.restore(); }
+    else { ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2 + 120, 220); const sc = b.t < 0.15 ? 0.6 + b.t / 0.15 * 0.6 : 1.2 - Math.min(0.2, b.t - 0.15); ctx.scale(sc, sc); bigText(ctx, b.text, 0, 0, 100, b.color, 16); ctx.restore(); }
   }
-  if (st.phase === "freeze") bigText(ctx, "📸 결승!", W / 2 + 180, 220, 130, "#fde047", 18);
+  if (st.phase === "freeze") bigText(ctx, "📸 결승!", W / 2 + 120, 220, 130, "#fde047", 18);
   if (st.lastLap && st.phase === "race") {
     const pulse = (Math.sin(st.t * 14) + 1) / 2;
     ctx.save(); ctx.lineWidth = 26; ctx.strokeStyle = `rgba(239,68,68,${0.2 + pulse * 0.3})`; ctx.strokeRect(0, 0, W, H); ctx.restore();
