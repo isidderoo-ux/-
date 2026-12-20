@@ -95,7 +95,7 @@
     .mcard .th .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #a1a1aa; font-size: 28px; }
     .mcard .tag { position: absolute; left: 6px; top: 6px; background: rgba(0,0,0,.7); color: #fff; font-size: 11px; padding: 2px 7px; border-radius: 999px; }
     .mcard .mn { font-size: 13px; font-weight: 700; margin: 7px 3px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .mcard .ma { display: flex; gap: 4px; margin: 6px 2px 2px; }
+    .mcard .ma { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 2px 2px; }
     .mcard.pickable { cursor: pointer; }
     .mcard.picked { border-color: var(--acc); }
     .mcard .num { position: absolute; right: 10px; top: 10px; width: 26px; height: 26px; border-radius: 50%; background: var(--acc); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 14px; }
@@ -306,7 +306,7 @@
             <li>만든 바로 가기를 <kbd>Win</kbd>+<kbd>R</kbd> → <code>shell:startup</code> 으로 열리는 <b>시작프로그램</b> 폴더에 넣습니다.</li>
             <li>PC를 다시 켜면 자동으로 전체 화면 송출이 시작됩니다. 끝낼 때는 <kbd>Alt</kbd>+<kbd>F4</kbd>.</li>
           </ol>
-          <div class="note">· <code>--autoplay-policy</code> 덕분에 영상 소리도 자동으로 납니다.<br />· <code>--user-data-dir</code> 덕분에 평소 쓰던 크롬이 켜져 있어도 따로 열립니다.</div>
+          <div class="note">· <code>--autoplay-policy</code> 덕분에 영상 소리도 자동으로 납니다.<br />· <code>--user-data-dir</code> 덕분에 평소 쓰던 크롬이 켜져 있어도 따로 열립니다.<br />· <code>--disable-popup-blocking</code> 덕분에 "별도 창" 웹페이지(로그인 사이트)가 열립니다. 이전에 만든 바로 가기는 위 내용으로 바꿔 주세요.</div>
         </div>
         <div class="guide">
           <h3>3. Mac (iMac 등)</h3>
@@ -320,6 +320,8 @@
             <li><b>절전·화면 보호기 끄기</b> — Windows: 설정 › 시스템 › 전원 › 화면 끄기 "안 함". Mac: 시스템 설정 › 잠금 화면.</li>
             <li><b>Windows 업데이트 자동 재시작</b> — 사용 시간을 행사 시간으로 맞춰 두세요.</li>
             <li>송출 화면은 마지막으로 받은 내용을 기억해서, 인터넷이 잠깐 끊겨도 계속 보여줍니다.</li>
+            <li><b>로그인이 필요한 사이트</b>는 미디어 카드에서 <b>별도 창</b>을 켜세요. 송출 PC에서 그 창이 뜨면 한 번 로그인해 두면 계속 유지됩니다.
+              바로 가기 없이 크롬으로 연 PC는 <code>chrome://settings/content/popups</code> 에서 <code>event.beommy.com</code> 을 "허용"에 추가하세요.</li>
             <li>어느 PC가 어느 화면인지 헷갈리면 홈에서 화면을 고르고 <b>이름 표시</b>를 누르세요. 그 PC에 이름이 크게 뜹니다.</li>
           </ol>
         </div>
@@ -800,11 +802,12 @@
       $("mediaGrid").innerHTML = S.media.map((m) => {
         const used = usedBy(m.id);
         return `<div class="mcard" data-id="${m.id}">
-          <div class="th">${thumbHtml(m)}<span class="tag">${SG_TYPE_LABEL[m.type]}</span></div>
+          <div class="th">${thumbHtml(m)}<span class="tag">${SG_TYPE_LABEL[m.type]}${m.win ? " · 별도 창" : ""}</span></div>
           <div class="mn" title="${sgEsc(m.name)}">${sgEsc(m.name)}</div>
           <div class="note" style="margin:0 3px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${used.length ? "▶ " + sgEsc(used.join(", ")) : "&nbsp;"}</div>
           <div class="ma">
             <button class="btn sm" data-act="ren">이름</button>
+            ${m.type === "web" ? `<button class="btn sm${m.win ? " acc" : ""}" data-act="win" title="로그인이 필요한 사이트는 켜세요. 화면 안에 끼우지 않고 별도 크롬 창으로 띄워서 로그인이 유지돼요.">별도 창${m.win ? " ✓" : ""}</button>` : ""}
             <a class="btn sm" href="${sgEsc(m.url)}" target="_blank" rel="noopener" style="text-decoration:none">열기</a>
             <button class="btn sm danger" data-act="del">삭제</button>
           </div></div>`;
@@ -812,7 +815,10 @@
       $("mediaGrid").querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", async () => {
         const id = b.closest(".mcard").dataset.id;
         const m = mediaById(id);
-        if (b.dataset.act === "ren") {
+        if (b.dataset.act === "win") {
+          await call({ action: "updateMedia", id, win: !m.win });
+          toast(!m.win ? "별도 창으로 띄워요 (로그인 유지)" : "화면 안에 넣어서 띄워요");
+        } else if (b.dataset.act === "ren") {
           const name = prompt("새 이름", m.name);
           if (name && name.trim() && name.trim() !== m.name) await call({ action: "updateMedia", id, name: name.trim() });
         } else {
@@ -861,6 +867,7 @@
       const g = sgGuessType(u);
       if (u && sgDriveId(u)) $("lnHint").textContent = "구글 드라이브 링크예요. 종류(이미지/영상)를 골라 주세요. 파일은 \"링크가 있는 모든 사용자\"로 공유돼 있어야 합니다." +
         " 영상은 각 PC가 처음 한 번 서버를 거쳐 받아 저장한 뒤 틀어요. (큰 영상은 몇 분 걸려요)";
+      else if (u && g === "web") $("lnHint").textContent = "웹페이지로 추가됩니다. 로그인이 필요한 사이트면 추가한 뒤 카드의 [별도 창]을 켜세요.";
       else if (u && g) $("lnHint").textContent = `${SG_TYPE_LABEL[g]}(으)로 추가됩니다.`;
       else $("lnHint").textContent = "드라이브 링크는 파일을 \"링크가 있는 모든 사용자\"로 공유해야 송출 화면에서 열립니다.";
     });
@@ -922,8 +929,8 @@
     function updateCmds() {
       const id = $("winScr").value || (S.screens[0] || {}).id || "";
       const url = SIGNAGE_PAGE + "?s=" + id;
-      $("winCmd").textContent = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --kiosk --autoplay-policy=no-user-gesture-required --no-first-run --disable-session-crashed-bubble --user-data-dir=C:\\signage-chrome "${url}"`;
-      $("macCmd").textContent = `open -na "Google Chrome" --args --kiosk --autoplay-policy=no-user-gesture-required --no-first-run --user-data-dir="$HOME/signage-chrome" "${url}"`;
+      $("winCmd").textContent = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --kiosk --autoplay-policy=no-user-gesture-required --disable-popup-blocking --disable-backgrounding-occluded-windows --disable-background-timer-throttling --no-first-run --disable-session-crashed-bubble --user-data-dir=C:\\signage-chrome "${url}"`;
+      $("macCmd").textContent = `open -na "Google Chrome" --args --kiosk --autoplay-policy=no-user-gesture-required --disable-popup-blocking --disable-backgrounding-occluded-windows --disable-background-timer-throttling --no-first-run --user-data-dir="$HOME/signage-chrome" "${url}"`;
     }
     $("winScr").addEventListener("change", updateCmds);
     $("btnCopyWin").addEventListener("click", () => copy($("winCmd").textContent));
