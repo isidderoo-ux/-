@@ -122,6 +122,24 @@
     .seg button { border: 0; background: #fff; padding: 7px 12px; font-size: 13px; font-weight: 600; color: var(--sub); }
     .seg button.on { background: var(--ink); color: #fff; }
 
+    /* 분할 화면 */
+    .zbox { position: absolute; overflow: hidden; background: #000; outline: 1px solid #27272a; }
+    .zbox img, .zbox video { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .prev.cover .zbox img, .prev.cover .zbox video { object-fit: cover; }
+    .zbox .ph { font-size: 12px; }
+    .zbox .zn { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.7); color: #fff; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+    .lays { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .lay { border: 2px solid var(--line); background: #fff; border-radius: 10px; padding: 6px 6px 4px; font-size: 12px; font-weight: 600; color: var(--sub); text-align: center; }
+    .lay.on { border-color: var(--acc); color: var(--ink); }
+    .lay .mini { position: relative; width: 72px; height: 40px; background: #f4f4f5; border-radius: 4px; margin: 0 auto 4px; }
+    .lay .mini i { position: absolute; background: #a1a1aa; border: 1.5px solid #fff; border-radius: 3px; box-sizing: border-box; }
+    .lay.on .mini i { background: var(--acc); }
+    .zmap { position: relative; width: 100%; max-width: 420px; aspect-ratio: 16 / 9; background: #18181b; border-radius: 10px; overflow: hidden; margin-bottom: 12px; }
+    .zmap button { position: absolute; border: 2px solid #18181b; background: #3f3f46; color: #fff; font-weight: 800; font-size: 15px; padding: 0; overflow: hidden; }
+    .zmap button img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }
+    .zmap button span { position: relative; text-shadow: 0 1px 4px rgba(0,0,0,.8); }
+    .zmap button.on { border-color: var(--acc); box-shadow: inset 0 0 0 2px var(--acc); background: #52525b; }
+
     /* PC 설치 */
     .guide { background: #fff; border-radius: 16px; padding: 18px 20px; margin-bottom: 14px; line-height: 1.7; }
     .guide h3 { margin: 0 0 6px; }
@@ -271,11 +289,17 @@
         <button class="btn" id="btnSendClose">닫기</button>
       </div>
       <div class="panel" style="margin-top:6px">
-        <h3>틀 순서 <span class="note">— 아래 미디어를 누르면 순서대로 추가돼요. 하나만 고르면 계속 반복합니다.</span></h3>
+        <h3>화면 나누기</h3>
+        <div class="lays" id="lays"></div>
+        <div id="zwrap">
+          <h3>칸 고르기 <span class="note">— 칸을 누른 뒤 아래 미디어를 고르면 그 칸에 들어가요</span></h3>
+          <div class="zmap" id="zmap"></div>
+        </div>
+        <h3 id="plistTitle">틀 순서 <span class="note">— 아래 미디어를 누르면 순서대로 추가돼요. 하나만 고르면 계속 반복합니다.</span></h3>
         <div class="plist" id="plist"></div>
         <div class="opts">
           <span>화면 맞춤 <span class="seg" id="segFit"><button data-v="contain" class="on">비율 유지</button><button data-v="cover">꽉 채우기</button></span></span>
-          <label><input type="checkbox" id="optSound" /> 영상 소리 켜기</label>
+          <label><input type="checkbox" id="optSound" /> <span id="soundLabel">영상 소리 켜기</span></label>
         </div>
         <button class="btn acc full" id="btnDoSend">송출</button>
       </div>
@@ -284,7 +308,7 @@
     </div>
   </div>
 
-  <script src="common.js?v=3"></script>
+  <script src="common.js?v=4"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     let PIN = sessionStorage.getItem("sg.pin") || "";
@@ -341,6 +365,9 @@
     }
     const isOnline = (id) => { const v = S && S.seen[id]; return !!(v && !v.old && now() - v.t < 25000); };
     const mediaById = (id) => S.media.find((m) => m.id === id);
+    /** 화면 하나의 칸 목록 (분할 기능 전에 보낸 내용은 한 칸) */
+    const zonesOf = (a) => (a && Array.isArray(a.zones) && a.zones.length ? a.zones : [{ items: (a && a.items) || [] }]);
+    const layoutOf = (a) => (a && SG_LAYOUTS[a.layout] ? a.layout : "full");
 
     // ---------------- 로그인 ----------------
     async function login(pin) {
@@ -426,21 +453,29 @@
         const a = S.assign[s.id] || {};
         const seen = S.seen[s.id];
         const online = isOnline(s.id);
-        const items = (a.items || []).map((it) => mediaById(it.m)).filter(Boolean);
+        const lay = layoutOf(a);
+        const zs = zonesOf(a).map((z) => (z.items || []).map((it) => mediaById(it.m)).filter(Boolean));
+        const items = zs[0] || [];
         const applied = !a.rev || (seen && seen.rev === a.rev);
-        const curIdx = applied && seen && seen.idx < items.length ? seen.idx : 0;
+        const zIdx = (i) => { const v = applied && seen ? (Array.isArray(seen.idxs) && seen.idxs.length ? seen.idxs[i] : i === 0 ? seen.idx : 0) : 0; return v < (zs[i] || []).length ? v : 0; };
+        const curIdx = zIdx(0);
         const cur = items[curIdx];
+        const split = lay !== "full";
         let pill = online ? (applied ? `<span class="pill"><i></i>온라인</span>` : `<span class="pill wait"><i></i>바꾸는 중</span>`) : `<span class="pill off"><i></i>오프라인</span>`;
         let body;
         if (a.off) body = `<div class="ph"><b>⬛</b>검은 화면</div>`;
+        else if (split) body = SG_LAYOUTS[lay].zones.map((r, i) => {
+            const m = (zs[i] || [])[zIdx(i)];
+            return `<div class="zbox" style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%">${m ? thumbHtml(m) : `<div class="ph">비어 있음</div>`}<span class="zn">${i + 1}</span></div>`;
+          }).join("");
         else if (!cur) body = `<div class="ph"><b>📺</b>대기 중</div>`;
         else body = thumbHtml(cur, true);
-        const what = a.off ? "검은 화면" : items.length ? sgEsc(items[curIdx] ? items[curIdx].name : items[0].name) + (items.length > 1 ? ` <span style="color:#a1a1aa">(${curIdx + 1}/${items.length})</span>` : "") : "보낸 내용 없음";
+        const what = a.off ? "검은 화면" : split ? SG_LAYOUTS[lay].name + " · " + SG_LAYOUTS[lay].zones.map((r, i) => { const m = (zs[i] || [])[zIdx(i)]; return m ? sgEsc(m.name) : "-"; }).join(" / ") : items.length ? sgEsc(items[curIdx] ? items[curIdx].name : items[0].name) + (items.length > 1 ? ` <span style="color:#a1a1aa">(${curIdx + 1}/${items.length})</span>` : "") : "보낸 내용 없음";
         const last = seen ? (online ? "지금 연결됨" : "마지막 접속 " + ago(seen.t)) : "아직 한 번도 안 켜짐";
         const err = online && seen && seen.err ? `<div class="line warn">⚠ <span>${sgEsc(seen.err)}</span></div>` : "";
         const res = seen && seen.w ? `${seen.w}×${seen.h}` : "";
         return `<div class="scr ${selected.has(s.id) ? "sel" : ""}" data-id="${s.id}">
-          <div class="prev ${a.fit === "cover" ? "cover" : ""}">${body}${pill}<span class="chk">✓</span>${items.length > 1 ? `<span class="count">${items.length}개 반복</span>` : ""}</div>
+          <div class="prev ${a.fit === "cover" ? "cover" : ""}">${body}${pill}<span class="chk">✓</span>${!split && items.length > 1 ? `<span class="count">${items.length}개 반복</span>` : ""}</div>
           <div class="nm">${sgEsc(s.name)} <small>${res}</small></div>
           <div class="line">▶ <span>${what}</span>${a.sound && !a.off ? " 🔊" : ""}</div>
           <div class="line">🕘 <span>${last}</span></div>
@@ -460,7 +495,7 @@
     });
     $("btnBlack").addEventListener("click", async () => {
       if (!confirm(`고른 ${selected.size}대를 검은 화면으로 바꿀까요?`)) return;
-      await call({ action: "send", screens: [...selected], off: true, items: [] });
+      await call({ action: "send", screens: [...selected], off: true, layout: "full", zones: [{ items: [] }] });
       toast("검은 화면으로 바꿨어요");
     });
     $("btnReload").addEventListener("click", async () => {
@@ -473,8 +508,12 @@
     });
 
     // ---------------- 송출 창 ----------------
-    let plist = [];   // [{m, sec}]
+    let layout = "full";
+    let zdraft = [[], [], [], []]; // 칸마다 [{m, sec}] (모양을 바꿔도 칸 내용은 남겨 둠)
+    let zone = 0;                  // 지금 고르는 칸
     let fit = "contain";
+    const nZones = () => SG_LAYOUTS[layout].zones.length;
+    const plist = () => zdraft[zone];
     $("btnSend").addEventListener("click", openSend);
     function openSend() {
       const ids = [...selected];
@@ -482,7 +521,10 @@
       $("sendTitle").textContent = (names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} 외 ${names.length - 2}대`) + "에 송출";
       // 화면 하나만 골랐으면 지금 틀고 있는 내용을 불러와 고치기 쉽게
       const a = ids.length === 1 ? S.assign[ids[0]] : null;
-      plist = a && !a.off ? (a.items || []).filter((it) => mediaById(it.m)).map((it) => ({ m: it.m, sec: it.sec })) : [];
+      layout = a && !a.off ? layoutOf(a) : "full";
+      const zs = a && !a.off ? zonesOf(a) : [];
+      zdraft = [0, 1, 2, 3].map((i) => ((zs[i] || {}).items || []).filter((it) => mediaById(it.m)).map((it) => ({ m: it.m, sec: it.sec })));
+      zone = 0;
       fit = a && a.fit === "cover" ? "cover" : "contain";
       $("optSound").checked = !!(a && a.sound);
       $("sendModal").classList.remove("hidden");
@@ -496,23 +538,46 @@
     $("segFit").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { fit = b.dataset.v; renderSend(); }));
 
     const defSec = (m) => (m.type === "image" ? 10 : m.type === "video" ? 0 : 30);
+    const boxStyle = (r) => `left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%`;
     function renderSend() {
+      if (zone >= nZones()) zone = 0;
+      const split = nZones() > 1;
       $("segFit").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === fit));
-      $("plist").innerHTML = plist.length ? plist.map((it, i) => {
+
+      // 화면 나누기 모양
+      $("lays").innerHTML = Object.keys(SG_LAYOUTS).map((k) => `<button class="lay ${k === layout ? "on" : ""}" data-k="${k}">
+          <div class="mini">${SG_LAYOUTS[k].zones.map((r) => `<i style="${boxStyle(r)}"></i>`).join("")}</div>${SG_LAYOUTS[k].name}</button>`).join("");
+      $("lays").querySelectorAll(".lay").forEach((b) => b.addEventListener("click", () => { layout = b.dataset.k; renderSend(); }));
+
+      // 칸 고르기
+      $("zwrap").classList.toggle("hidden", !split);
+      $("zmap").innerHTML = SG_LAYOUTS[layout].zones.map((r, i) => {
+        const first = zdraft[i][0] && mediaById(zdraft[i][0].m);
+        const th = first && sgThumbUrl(first);
+        return `<button class="${i === zone ? "on" : ""}" data-z="${i}" style="${boxStyle(r)}">${th ? `<img src="${sgEsc(th)}" alt="" referrerpolicy="no-referrer" />` : ""}<span>${i + 1}번 칸${zdraft[i].length ? ` · ${zdraft[i].length}개` : ""}</span></button>`;
+      }).join("");
+      $("zmap").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { zone = +b.dataset.z; renderSend(); }));
+
+      $("plistTitle").innerHTML = (split ? `${zone + 1}번 칸 틀 순서` : "틀 순서") + ` <span class="note">— 아래 미디어를 누르면 순서대로 추가돼요. 하나만 고르면 계속 반복합니다.</span>`;
+      $("soundLabel").textContent = split ? "영상 소리 켜기 (1번 칸만)" : "영상 소리 켜기";
+
+      const pl = plist();
+      $("plist").innerHTML = pl.length ? pl.map((it, i) => {
         const m = mediaById(it.m);
-        const secBox = m.type === "video" ? `<span class="note">끝까지</span>` : plist.length > 1 ? `<input type="number" min="1" max="86400" value="${it.sec || defSec(m)}" data-i="${i}" />초` : `<span class="note">계속</span>`;
+        const secBox = m.type === "video" ? `<span class="note">끝까지</span>` : pl.length > 1 ? `<input type="number" min="1" max="86400" value="${it.sec || defSec(m)}" data-i="${i}" />초` : `<span class="note">계속</span>`;
         return `<div class="pitem"><span class="n">${i + 1}</span><span class="t">${sgEsc(m.name)} <span class="note">${SG_TYPE_LABEL[m.type]}</span></span>${secBox}
           <button data-up="${i}" title="위로">▲</button><button data-dn="${i}" title="아래로">▼</button><button data-rm="${i}" title="빼기">✕</button></div>`;
-      }).join("") : `<div class="note">아직 고른 미디어가 없어요. 아래에서 눌러 주세요.</div>`;
-      $("plist").querySelectorAll("input").forEach((inp) => inp.addEventListener("change", () => { plist[inp.dataset.i].sec = Math.max(1, Number(inp.value) || 10); }));
-      $("plist").querySelectorAll("[data-up]").forEach((b) => b.addEventListener("click", () => { const i = +b.dataset.up; if (i > 0) { [plist[i - 1], plist[i]] = [plist[i], plist[i - 1]]; renderSend(); } }));
-      $("plist").querySelectorAll("[data-dn]").forEach((b) => b.addEventListener("click", () => { const i = +b.dataset.dn; if (i < plist.length - 1) { [plist[i + 1], plist[i]] = [plist[i], plist[i + 1]]; renderSend(); } }));
-      $("plist").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { plist.splice(+b.dataset.rm, 1); renderSend(); }));
-      $("btnDoSend").disabled = !plist.length;
+      }).join("") : `<div class="note">${split ? `${zone + 1}번 칸에 ` : ""}아직 고른 미디어가 없어요. 아래에서 눌러 주세요.${split ? " (비워 두면 그 칸은 검게 나와요)" : ""}</div>`;
+      $("plist").querySelectorAll("input").forEach((inp) => inp.addEventListener("change", () => { pl[inp.dataset.i].sec = Math.max(1, Number(inp.value) || 10); }));
+      $("plist").querySelectorAll("[data-up]").forEach((b) => b.addEventListener("click", () => { const i = +b.dataset.up; if (i > 0) { [pl[i - 1], pl[i]] = [pl[i], pl[i - 1]]; renderSend(); } }));
+      $("plist").querySelectorAll("[data-dn]").forEach((b) => b.addEventListener("click", () => { const i = +b.dataset.dn; if (i < pl.length - 1) { [pl[i + 1], pl[i]] = [pl[i], pl[i + 1]]; renderSend(); } }));
+      $("plist").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { pl.splice(+b.dataset.rm, 1); renderSend(); }));
+      const any = zdraft.slice(0, nZones()).some((z) => z.length);
+      $("btnDoSend").disabled = !any;
       $("btnDoSend").textContent = `${selected.size}대에 송출`;
 
       $("pickGrid").innerHTML = S.media.map((m) => {
-        const nums = plist.map((it, i) => (it.m === m.id ? i + 1 : 0)).filter(Boolean);
+        const nums = pl.map((it, i) => (it.m === m.id ? i + 1 : 0)).filter(Boolean);
         return `<div class="mcard pickable ${nums.length ? "picked" : ""}" data-id="${m.id}">
           <div class="th">${thumbHtml(m)}<span class="tag">${SG_TYPE_LABEL[m.type]}</span></div>
           ${nums.length ? `<span class="num">${nums[0]}</span>` : ""}
@@ -521,15 +586,15 @@
       $("pickEmpty").innerHTML = S.media.length ? "" : `미디어가 없어요. 창을 닫고 <b>미디어</b> 탭에서 먼저 올려 주세요.`;
       $("pickGrid").querySelectorAll(".mcard").forEach((el) => el.addEventListener("click", () => {
         const m = mediaById(el.dataset.id);
-        plist.push({ m: m.id, sec: defSec(m) });
+        plist().push({ m: m.id, sec: defSec(m) });
         renderSend();
       }));
     }
     $("btnDoSend").addEventListener("click", async () => {
-      const items = plist.map((it) => ({ m: it.m, sec: it.sec || defSec(mediaById(it.m)) }));
+      const zones = zdraft.slice(0, nZones()).map((z) => ({ items: z.map((it) => ({ m: it.m, sec: it.sec || defSec(mediaById(it.m)) })) }));
       $("btnDoSend").disabled = true;
       try {
-        await call({ action: "send", screens: [...selected], items, fit, sound: $("optSound").checked });
+        await call({ action: "send", screens: [...selected], layout, zones, items: zones[0].items, fit, sound: $("optSound").checked }); // items: 예전 서버용
         closeSend();
         toast("송출했어요. 5초 안에 화면이 바뀝니다");
       } catch (e) {
@@ -539,7 +604,7 @@
 
     // ---------------- 미디어 ----------------
     function usedBy(id) {
-      return S.screens.filter((s) => ((S.assign[s.id] || {}).items || []).some((it) => it.m === id)).map((s) => s.name);
+      return S.screens.filter((s) => zonesOf(S.assign[s.id]).some((z) => (z.items || []).some((it) => it.m === id))).map((s) => s.name);
     }
     function renderMedia() {
       if (!S) return;

@@ -28,6 +28,8 @@ const DEFAULT_SCREENS = 7; // 처음 만들 화면 수 (관리 페이지에서 �
 const FOLDER_NAME = "사이니지 미디어";
 const MAX_UPLOAD_MB = 30; // 관리 페이지에서 바로 올릴 수 있는 파일 크기 (더 큰 영상은 드라이브에 직접 올리고 링크로 추가)
 const MEDIA_TYPES = ["image", "video", "web", "youtube"];
+// 분할 화면 모양별 칸 수 (signage/common.js 의 SG_LAYOUTS 와 맞춰 주세요)
+const LAYOUT_ZONES = { full: 1, lr: 2, tb: 2, c3: 3, l3: 3, g4: 4 };
 
 function doGet() {
   return json({ ok: true, app: "signage" });
@@ -155,7 +157,7 @@ function poll(d) {
   if (!scr) return { ok: false, error: "noscreen", screens: st.screens };
 
   const now = Date.now();
-  const seen = { t: now, rev: Number(d.playing) || 0, idx: Number(d.idx) || 0, err: safe(d.err, 120), w: Number(d.w) || 0, h: Number(d.h) || 0 };
+  const seen = { t: now, rev: Number(d.playing) || 0, idx: Number(d.idx) || 0, idxs: (Array.isArray(d.idxs) ? d.idxs : []).slice(0, 4).map((x) => Number(x) || 0), err: safe(d.err, 120), w: Number(d.w) || 0, h: Number(d.h) || 0 };
   cache().put("sg_seen_" + id, JSON.stringify(seen), 21600);
   // 캐시가 지워져도 "마지막 접속"을 알 수 있게 10분에 한 번만 속성에도 남김
   if (!cache().get("sg_pseen_" + id)) {
@@ -170,16 +172,25 @@ function poll(d) {
   return out;
 }
 
+/** 화면 하나의 칸 목록. 분할 기능 전에 저장된 내용(items)은 전체 화면 한 칸으로 */
+function zonesOf(a) {
+  if (Array.isArray(a.zones) && a.zones.length) return a.zones;
+  return [{ items: a.items || [] }];
+}
+
 function resolve(a, media) {
   const byId = {};
   media.forEach((m) => (byId[m.id] = m));
-  const items = (a.items || [])
-    .map((it) => {
-      const m = byId[it.m];
-      return m ? { id: m.id, name: m.name, type: m.type, url: m.url, sec: Number(it.sec) || 0 } : null;
-    })
-    .filter(Boolean);
-  return { items: items, fit: a.fit === "cover" ? "cover" : "contain", sound: !!a.sound, off: !!a.off };
+  const zones = zonesOf(a).map((z) => ({
+    items: (z.items || [])
+      .map((it) => {
+        const m = byId[it.m];
+        return m ? { id: m.id, name: m.name, type: m.type, url: m.url, sec: Number(it.sec) || 0 } : null;
+      })
+      .filter(Boolean),
+  }));
+  const layout = LAYOUT_ZONES[a.layout] ? a.layout : "full";
+  return { layout: layout, zones: zones, items: zones[0].items, fit: a.fit === "cover" ? "cover" : "contain", sound: !!a.sound, off: !!a.off };
 }
 
 // ---------------------------------------------------------------------
@@ -211,15 +222,20 @@ function send(d) {
   const ids = screenIds(st, d);
   if (!ids.length) return { ok: false, error: "noscreen" };
   const mediaIds = st.media.map((m) => m.id);
-  const items = (Array.isArray(d.items) ? d.items : [])
+  const cleanItems = (list) => (Array.isArray(list) ? list : [])
     .slice(0, 50)
     .map((it) => ({ m: String(it && it.m), sec: Math.max(0, Math.min(86400, Math.round(Number(it && it.sec) || 0))) }))
     .filter((it) => mediaIds.indexOf(it.m) >= 0);
+  const layout = LAYOUT_ZONES[d.layout] ? d.layout : "full";
+  const given = Array.isArray(d.zones) ? d.zones : [{ items: d.items }];
+  const zones = [];
+  for (let i = 0; i < LAYOUT_ZONES[layout]; i++) zones.push({ items: d.off ? [] : cleanItems((given[i] || {}).items) });
   const rev = nextRev(st);
   ids.forEach((id) => {
     const old = st.assign[id] || {};
     st.assign[id] = {
-      items: d.off ? [] : items,
+      layout: layout,
+      zones: zones,
       fit: d.fit === "cover" ? "cover" : "contain",
       sound: !!d.sound,
       off: !!d.off,
@@ -239,7 +255,7 @@ function command(d) {
   if (!ids.length || !type) return { ok: false, error: "bad" };
   const cmd = { id: Date.now(), type: type };
   ids.forEach((id) => {
-    st.assign[id] = st.assign[id] || { items: [], rev: 0 };
+    st.assign[id] = st.assign[id] || { zones: [{ items: [] }], rev: 0 };
     st.assign[id].cmd = cmd;
   });
   saveState(st);
@@ -312,7 +328,8 @@ function deleteMedia(d) {
   bumpUsing(st, id);
   Object.keys(st.assign).forEach((k) => {
     const a = st.assign[k];
-    a.items = (a.items || []).filter((it) => it.m !== id);
+    a.zones = zonesOf(a).map((z) => ({ items: (z.items || []).filter((it) => it.m !== id) }));
+    delete a.items;
   });
   if (m.drive) {
     try { DriveApp.getFileById(m.drive).setTrashed(true); } catch (e) {}
@@ -326,7 +343,7 @@ function bumpUsing(st, mediaId) {
   let rev = 0;
   Object.keys(st.assign).forEach((k) => {
     const a = st.assign[k];
-    if ((a.items || []).some((it) => it.m === mediaId)) {
+    if (zonesOf(a).some((z) => (z.items || []).some((it) => it.m === mediaId))) {
       if (!rev) rev = nextRev(st);
       a.rev = rev;
     }
