@@ -10,6 +10,9 @@
       font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
     body.hide-cursor, body.hide-cursor * { cursor: none !important; }
     #stage { position: fixed; inset: 0; background: #000; }
+    /* 세로형 모니터용: 가운데 정사각형 / 가운데 16:9 만 쓰고 나머지는 검게 */
+    #stage.frame-square { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(100vw, 100vh); height: min(100vw, 100vh); }
+    #stage.frame-wide { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(100vw, calc(100vh * 16 / 9)); height: min(100vh, calc(100vw * 9 / 16)); }
     .zone { position: absolute; overflow: hidden; background: #000; }
     .layer { position: absolute; inset: 0; opacity: 0; transition: opacity .6s ease; background: #000; }
     .layer.on { opacity: 1; }
@@ -67,7 +70,7 @@
     <div class="msg" id="pickMsg"></div>
   </div>
 
-  <script src="common.js?v=4"></script>
+  <script src="common.js?v=5"></script>
   <script>
     const POLL_MS = 5000;
     const $ = (id) => document.getElementById(id);
@@ -78,6 +81,7 @@
     let screenName = localStorage.getItem("sg.name") || "";
     let curRev = null;      // 지금 틀고 있는 송출 번호
     let show = null;        // { items, fit, sound, off }
+    let frame = localStorage.getItem("sg.frame") || "full"; // 내용이 나오는 영역 (화면 관리에서 정함)
     let zones = [];         // 칸마다 { el, items, idx, token, timer, err, main }
     let fails = 0;
     let soundBlocked = false; // 브라우저가 소리 자동재생을 막은 적이 있으면 true (클릭하면 풀림)
@@ -94,7 +98,7 @@
       const stage = $("stage");
       zones.forEach((z) => { z.token++; if (z.timer) clearTimeout(z.timer); });
       stage.innerHTML = "";
-      stage.className = show.fit === "cover" ? "fit-cover" : "";
+      stage.className = (show.fit === "cover" ? "fit-cover" : "") + (frame !== "full" ? " frame-" + frame : "");
       const lay = SG_LAYOUTS[show.layout] || SG_LAYOUTS.full;
       const zs = Array.isArray(show.zones) && show.zones.length ? show.zones : [{ items: show.items || [] }];
       zones = lay.zones.map((r, i) => {
@@ -219,6 +223,12 @@
         }
         fails = 0;
         if (r.name && r.name !== screenName) { screenName = r.name; localStorage.setItem("sg.name", screenName); document.title = screenName + " · 사이니지"; $("idleName").textContent = screenName; }
+        const fr = ["square", "wide"].indexOf(r.frame) >= 0 ? r.frame : "full";
+        if (fr !== frame) {
+          frame = fr;
+          localStorage.setItem("sg.frame", fr);
+          if (r.same && show) apply(show, curRev);
+        }
         if (!r.same) apply(r.show, r.rev);
         handleCmd(r.cmd);
         setStatus(true);

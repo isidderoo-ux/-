@@ -140,6 +140,19 @@
     .zmap button span { position: relative; text-shadow: 0 1px 4px rgba(0,0,0,.8); }
     .zmap button.on { border-color: var(--acc); box-shadow: inset 0 0 0 2px var(--acc); background: #52525b; }
 
+    /* 세로형 모니터 · 내용 영역 */
+    .mon { position: absolute; inset: 0; }
+    .mon.port { inset: 0 auto; left: 50%; transform: translateX(-50%); height: 100%; aspect-ratio: 9 / 16; outline: 2px solid #3f3f46; background: #0a0a0a; }
+    .fr { position: absolute; inset: 0; overflow: hidden; background: #000; }
+    .fr.sq, .fr.wd { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+    .mon.land .fr.sq { height: 100%; aspect-ratio: 1; }
+    .mon.port .fr.sq { width: 100%; aspect-ratio: 1; }
+    .mon.land .fr.wd { inset: 0; transform: none; }
+    .mon.port .fr.wd { width: 100%; aspect-ratio: 16 / 9; }
+    .mon:not(.full) .fr { outline: 1px dashed #52525b; }
+    .srow select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+    .srow .ori { font-size: 12px; color: var(--sub); }
+
     /* 예약 */
     .sched { background: #fff; border-radius: 14px; padding: 12px 14px; display: flex; gap: 14px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
     .sched.off { opacity: .5; }
@@ -251,7 +264,8 @@
       <div data-page="screens" class="hidden">
         <h2>화면 관리</h2>
         <div class="panel">
-          <div class="note">화면(PC) 이름을 정하고 저장하세요. 오른쪽 주소가 그 PC에서 띄울 송출 화면 주소입니다.</div>
+          <div class="note">화면(PC) 이름을 정하고 저장하세요. 오른쪽 주소가 그 PC에서 띄울 송출 화면 주소입니다.<br>
+            세로형(9:16) 모니터에서 내용이 깨지면 영역을 <b>가운데 정사각형</b>으로 바꾸세요. 위아래는 검게 비고, 분할 화면도 그 정사각형 안에서 나뉩니다.</div>
           <div id="scrRows"></div>
           <div class="row" style="margin-top:12px">
             <button class="btn" id="btnAddScr">+ 화면 추가</button>
@@ -355,7 +369,7 @@
     </div>
   </div>
 
-  <script src="common.js?v=4"></script>
+  <script src="common.js?v=5"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     let PIN = sessionStorage.getItem("sg.pin") || "";
@@ -488,6 +502,12 @@
     }
 
     // ---------------- 홈 ----------------
+    // 세로형으로 감지된 화면은 미리보기를 세로 모니터 모양으로, 내용 영역(정사각형 등)은 그 안에
+    const isPortrait = (seen) => !!(seen && seen.w && seen.h && seen.h > seen.w);
+    function monWrap(s, seen, body) {
+      const f = s.frame || "full";
+      return `<div class="mon ${isPortrait(seen) ? "port" : "land"} ${f}"><div class="fr ${f === "square" ? "sq" : f === "wide" ? "wd" : ""}">${body}</div></div>`;
+    }
     function renderHome() {
       if (!S) return;
       const on = S.screens.filter((s) => isOnline(s.id)).length;
@@ -524,7 +544,7 @@
         const err = online && seen && seen.err ? `<div class="line warn">⚠ <span>${sgEsc(seen.err)}</span></div>` : "";
         const res = seen && seen.w ? `${seen.w}×${seen.h}` : "";
         return `<div class="scr ${selected.has(s.id) ? "sel" : ""}" data-id="${s.id}">
-          <div class="prev ${a.fit === "cover" ? "cover" : ""}">${body}${pill}<span class="chk">✓</span>${!split && items.length > 1 ? `<span class="count">${items.length}개 반복</span>` : ""}</div>
+          <div class="prev ${a.fit === "cover" ? "cover" : ""}">${monWrap(s, seen, body)}${pill}<span class="chk">✓</span>${!split && items.length > 1 ? `<span class="count">${items.length}개 반복</span>` : ""}</div>
           <div class="nm">${sgEsc(s.name)} <small>${res}</small></div>
           <div class="line">▶ <span>${what}</span>${a.sound && !a.off ? " 🔊" : ""}</div>
           <div class="line">🕘 <span>${last}</span></div>
@@ -860,17 +880,20 @@
       if (!scrDraft) scrDraft = S.screens.map((s) => ({ ...s }));
       $("scrRows").innerHTML = scrDraft.map((s, i) => `<div class="srow">
           <input type="text" value="${sgEsc(s.name)}" data-i="${i}" maxlength="30" placeholder="예: 3층 로비" />
+          <select data-f="${i}" title="내용이 나오는 영역 — 세로형 모니터는 '가운데 정사각형'을 추천">${Object.keys(SG_FRAMES).map((k) => `<option value="${k}" ${(s.frame || "full") === k ? "selected" : ""}>${SG_FRAMES[k]}</option>`).join("")}</select>
+          ${(() => { const v = S.seen[s.id]; return v && v.w ? `<span class="ori">${isPortrait(v) ? "세로형" : "가로형"} ${v.w}×${v.h}</span>` : ""; })()}
           <code>${s.id ? sgEsc(SIGNAGE_PAGE + "?s=" + s.id) : "저장하면 주소가 만들어져요"}</code>
           ${s.id ? `<button class="btn sm" data-copy="${sgEsc(SIGNAGE_PAGE + "?s=" + s.id)}">주소 복사</button>` : ""}
           <button class="btn sm danger" data-del="${i}">삭제</button>
         </div>`).join("");
       $("scrRows").querySelectorAll("input").forEach((inp) => inp.addEventListener("input", () => (scrDraft[inp.dataset.i].name = inp.value)));
+      $("scrRows").querySelectorAll("select[data-f]").forEach((sel) => sel.addEventListener("change", () => (scrDraft[sel.dataset.f].frame = sel.value)));
       $("scrRows").querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { scrDraft.splice(+b.dataset.del, 1); renderScreens(); }));
       $("scrRows").querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => copy(b.dataset.copy)));
     }
     $("btnAddScr").addEventListener("click", () => { scrDraft.push({ id: "", name: `${scrDraft.length + 1}번 화면` }); renderScreens(); });
     $("btnSaveScr").addEventListener("click", async () => {
-      const list = scrDraft.map((s) => ({ id: s.id, name: s.name.trim() })).filter((s) => s.name);
+      const list = scrDraft.map((s) => ({ id: s.id, name: s.name.trim(), frame: s.frame || "full" })).filter((s) => s.name);
       if (!list.length) { toast("화면이 하나는 있어야 해요"); return; }
       const removed = S.screens.filter((s) => !list.some((x) => x.id === s.id));
       if (removed.length && !confirm(`${removed.map((s) => s.name).join(", ")} 을(를) 지울까요? 그 PC는 화면을 다시 골라야 해요.`)) return;
