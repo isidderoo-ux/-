@@ -18,6 +18,7 @@
     .layer.on { opacity: 1; }
     .layer img, .layer video, .layer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
     .layer img, .layer video { object-fit: contain; }
+    .winmsg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #555; font-size: 14px; }
     .fit-cover img, .fit-cover video { object-fit: cover; }
 
     #idle { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column;
@@ -112,6 +113,7 @@
       $("idle").style.display = empty ? "flex" : "none";
       $("idleName").textContent = screenName || "";
       zones.forEach(render);
+      syncWin();
       // 이 화면에서 틀 드라이브 영상은 미리 받아 두기
       zones.forEach((z) => z.items.forEach((it) => { if (it.type === "video" && isRelay(it)) queueRelay(it); }));
     }
@@ -120,7 +122,7 @@
       if (z.timer) { clearTimeout(z.timer); z.timer = null; }
       const my = ++z.token;
       const items = show && !show.off ? z.items : [];
-      if (!items.length) { swapIn(z, null); return; }
+      if (!items.length) { z.winUrl = ""; swapIn(z, null); syncWin(); return; }
       if (z.idx >= items.length) z.idx = 0;
       const it = items[z.idx];
       // 드라이브 영상은 PC에 다 받아 둔 뒤에 틀어요. 아직이면 받기를 걸어 두고, 틀 수 있는 다른 항목으로
@@ -132,6 +134,8 @@
         return;
       }
       z.wait = "";
+      const wasWin = z.winUrl;
+      z.winUrl = "";
       const single = items.length === 1;
       const useSound = show.sound && z.main; // 소리는 첫 번째 칸만 (여러 칸 소리가 겹치지 않게)
       const layer = document.createElement("div");
@@ -187,6 +191,15 @@
         layer.appendChild(v);
         // 너무 오래 안 열리면(네트워크 문제) 다음으로
         z.timer = setTimeout(() => { if (!shown && live()) failed("영상 불러오기 시간 초과"); }, 45000);
+      } else if (it.type === "web" && it.win) {
+        // 로그인이 필요한 사이트: 끼워 넣으면(iframe) 크롬이 로그인 쿠키를 막아서, 별도 창으로 띄움
+        const msg = document.createElement("div");
+        msg.className = "winmsg";
+        msg.textContent = "별도 창에 띄우는 중: " + (it.name || "");
+        layer.appendChild(msg);
+        z.winUrl = it.url;
+        if (!openWin(it.url)) { z.winUrl = ""; failed("팝업이 막혀 별도 창을 못 엶(크롬 팝업 허용 필요)"); }
+        else { ok(); swapIn(z, layer); next((it.sec || 30) * 1000); }
       } else {
         const f = document.createElement("iframe");
         f.allow = "autoplay; fullscreen; encrypted-media";
@@ -206,7 +219,31 @@
         layer.appendChild(f);
       }
       z.el.appendChild(layer);
+      if (wasWin && !z.winUrl) syncWin();
     }
+
+    // ---------------- 별도 창 ----------------
+    // 같은 주소면 다시 열지 않아서(새로 고침 없이) 로그인 상태와 보던 화면이 그대로 남아요.
+    let winRef = null, winUrl = "";
+    function openWin(url) {
+      if (winRef && !winRef.closed && winUrl === url) { try { winRef.focus(); } catch (e) {} return true; }
+      const w = Math.max(screen.availWidth || 0, 800), h = Math.max(screen.availHeight || 0, 600);
+      let ref = null;
+      try { ref = window.open(url, "sg_win", `popup=yes,left=0,top=0,width=${w},height=${h}`); } catch (e) {}
+      if (!ref) return false;
+      winRef = ref; winUrl = url;
+      try { ref.focus(); } catch (e) {}
+      return true;
+    }
+    function closeWin() {
+      if (winRef && !winRef.closed) { try { winRef.close(); } catch (e) {} }
+      winRef = null; winUrl = "";
+    }
+    /** 지금 별도 창을 쓰는 칸이 없으면 닫기 */
+    function syncWin() {
+      if (!zones.some((z) => z.winUrl)) closeWin();
+    }
+    window.addEventListener("beforeunload", closeWin);
 
     function tryPlay(v) {
       const p = v.play();

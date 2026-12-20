@@ -23,7 +23,10 @@
  * ※ 코드를 고친 뒤에는 [배포] > [배포 관리] > 수정(연필) > 버전 "새 버전" 으로 다시 배포해야 반영됩니다.
  *    ("새 배포"를 만들면 주소가 바뀌니 꼭 "배포 관리"에서 수정하세요)
  * ※ 드라이브 영상 중계(외부 주소 읽기) 권한이 추가됐어요. 새 코드를 붙여넣은 뒤 "setup" 을 한 번 [실행]해서
- *    권한을 다시 승인해 주세요.
+ *    권한을 다시 승인해 주세요. 승인 창이 안 뜨면 프로젝트 설정에서 "appsscript.json 표시"를 켜고
+ *    그 파일에 아래를 넣은 뒤 다시 [실행]하세요.
+ *      "oauthScopes": ["https://www.googleapis.com/auth/script.external_request",
+ *                      "https://www.googleapis.com/auth/drive"],
  */
 
 const ADMIN_PIN = "0000"; // ★ 꼭 바꾸세요
@@ -197,7 +200,7 @@ function resolve(a, media) {
     items: (z.items || [])
       .map((it) => {
         const m = byId[it.m];
-        return m ? { id: m.id, name: m.name, type: m.type, url: m.url, sec: Number(it.sec) || 0 } : null;
+        return m ? { id: m.id, name: m.name, type: m.type, url: m.url, sec: Number(it.sec) || 0, win: !!(m.win && m.type === "web") } : null;
       })
       .filter(Boolean),
   }));
@@ -463,7 +466,9 @@ function cleanMedia(d) {
   const name = safe(d.name, 60) || "이름 없음";
   if (!type) return { error: "type" };
   if (!/^https:\/\/[^\s"'<>]+$/.test(url)) return { error: "url" };
-  return { type: type, url: url, name: name };
+  const out = { type: type, url: url, name: name };
+  if (type === "web" && d.win) out.win = true; // 별도 창으로 열기 (로그인이 필요한 사이트)
+  return out;
 }
 
 function addMedia(d) {
@@ -483,9 +488,10 @@ function updateMedia(d) {
   const st = getState();
   const m = st.media.filter((x) => x.id === String(d.id))[0];
   if (!m) return { ok: false, error: "nomedia" };
-  const c = cleanMedia({ type: d.type || m.type, url: d.url || m.url, name: d.name || m.name });
+  const c = cleanMedia({ type: d.type || m.type, url: d.url || m.url, name: d.name || m.name, win: d.win === undefined ? m.win : d.win });
   if (c.error) return { ok: false, error: c.error };
-  const changed = c.url !== m.url || c.type !== m.type || c.name !== m.name;
+  const changed = c.url !== m.url || c.type !== m.type || c.name !== m.name || !!c.win !== !!m.win;
+  delete m.win;
   Object.assign(m, c);
   if (changed) bumpUsing(st, m.id);
   saveState(st);
