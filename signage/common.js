@@ -3,7 +3,7 @@
 //  signage/apps-script-signage.gs 를 새 구글 시트에 배포한 뒤
 //  나오는 "웹 앱 URL"(…/exec)을 아래 SIGNAGE_URL 에 넣으세요.
 // =====================================================================
-const SIGNAGE_URL = "https://script.google.com/macros/s/AKfycbzBIXMXvv2_yZCYQX8L5IBlxD2wzIL9sICYavArIoxr-kaqb-LpTcX3UPHrfwY2FXUF3w/exec";
+const SIGNAGE_URL = "https://script.google.com/macros/s/AKfycbwbAkfVVb_Qgn2mtH3uSBAQ7IvyFcjldZgGR65tE8W1GHtPA9EO0851SXpgW6FX54ZUUg/exec";
 
 // 각 PC에서 띄울 송출 화면 주소 (관리 페이지의 "PC 설치"에 그대로 보여줍니다)
 const SIGNAGE_PAGE = "https://event.beommy.com/signage/";
