@@ -70,7 +70,7 @@
     <div class="msg" id="pickMsg"></div>
   </div>
 
-  <script src="common.js?v=6"></script>
+  <script src="common.js?v=7"></script>
   <script>
     const POLL_MS = 5000;
     const $ = (id) => document.getElementById(id);
@@ -148,15 +148,29 @@
         v.playsInline = true; v.preload = "auto"; v.loop = single;
         v.muted = !useSound || soundBlocked;
         v.dataset.sound = useSound ? "1" : "";
+        v.dataset.key = vKey(it.url);
         let shown = false;
+        let srcs = videoSources(it.url); // PC에 저장된 파일 → 드라이브 API → 원래 주소 순서로 시도
+        let si = 0;
         v.addEventListener("canplay", () => {
           if (!live() || shown) return;
           shown = true; ok(); swapIn(z, layer); tryPlay(v);
           if (z.timer) { clearTimeout(z.timer); z.timer = null; }
+          if (!v.dataset.blob) queueDownload(it.url, it.name); // 다음부터는 PC에 저장된 파일로
         });
-        v.addEventListener("ended", () => { if (!single) advance(); });
-        v.addEventListener("error", () => failed("영상을 열 수 없음"));
-        v.src = it.url;
+        // 한 개 반복 중에 PC 저장이 끝나면 loop 를 꺼서, 끝날 때 저장된 파일로 다시 시작
+        v.addEventListener("ended", () => { if (!single) advance(); else if (live()) render(z); });
+        v.addEventListener("error", () => {
+          if (!live()) return;
+          if (v.dataset.blob && srcs[si] === v.dataset.blob) forgetVideo(it.url); // 저장된 파일이 깨졌으면 지움
+          if (++si < srcs.length) { v.src = srcs[si]; return; }
+          failed("영상을 열 수 없음");
+        });
+        cachedVideoUrl(it.url).then((blobUrl) => {
+          if (!live()) { if (blobUrl) URL.revokeObjectURL(blobUrl); return; }
+          if (blobUrl) { v.dataset.blob = blobUrl; srcs = [blobUrl].concat(srcs); }
+          v.src = srcs[0];
+        });
         layer.appendChild(v);
         // 너무 오래 안 열리면(네트워크 문제) 다음으로
         z.timer = setTimeout(() => { if (!shown) failed("영상 불러오기 시간 초과"); }, 45000);
@@ -200,7 +214,7 @@
       if (layer) requestAnimationFrame(() => requestAnimationFrame(() => layer.classList.add("on")));
       olds.forEach((o) => {
         o.classList.remove("on");
-        setTimeout(() => { o.querySelectorAll("video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); }); o.remove(); }, 700);
+        setTimeout(() => { o.querySelectorAll("video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); if (v.dataset.blob) URL.revokeObjectURL(v.dataset.blob); }); o.remove(); }, 700);
       });
     }
 
@@ -210,6 +224,118 @@
       $("mute").style.display = "none";
       document.querySelectorAll("#stage video[data-sound='1']").forEach((v) => { v.muted = false; v.play().catch(() => {}); });
     });
+
+    // ---------------- 영상을 PC에 저장 ----------------
+    // 처음 한 번은 인터넷으로 틀면서 뒤에서 내려받아 브라우저 저장소에 넣어 두고,
+    // 다음부터는 저장된 파일로 틀어요. (반복할 때마다 다시 받지 않음, 인터넷이 느려도 안 끊김)
+    const VCACHE = "sg-video-v1";
+    const KEEP_DAYS = 14; // 이 기간 동안 안 튼 영상은 지움
+    let vmeta = {};
+    try { vmeta = JSON.parse(localStorage.getItem("sg.vmeta") || "{}"); } catch (e) {}
+    const saveMeta = () => { try { localStorage.setItem("sg.vmeta", JSON.stringify(vmeta)); } catch (e) {} };
+    const canCache = () => "caches" in window && window.isSecureContext;
+    let dlNote = "";
+    const dlQueue = [];
+    let dlBusy = false;
+
+    /** 저장소 안의 이름: 드라이브 파일은 파일 ID로 (API 키가 바뀌어도 그대로 쓰게) */
+    function vKey(url) {
+      const did = sgDriveId(url);
+      return did ? "https://sg-cache.local/drive/" + did : url;
+    }
+    /** 인터넷에서 틀 주소들 (앞에서부터 시도) */
+    function videoSources(url) {
+      const did = sgDriveId(url);
+      const list = [];
+      if (did && DRIVE_API_KEY) list.push("https://www.googleapis.com/drive/v3/files/" + did + "?alt=media&supportsAllDrives=true&key=" + encodeURIComponent(DRIVE_API_KEY));
+      list.push(url);
+      return list;
+    }
+    async function cachedVideoUrl(url) {
+      if (!canCache()) return null;
+      try {
+        const c = await caches.open(VCACHE);
+        const r = await c.match(vKey(url));
+        if (!r) return null;
+        vmeta[vKey(url)] = Object.assign(vmeta[vKey(url)] || {}, { used: Date.now() });
+        saveMeta();
+        return URL.createObjectURL(await r.blob());
+      } catch (e) { return null; }
+    }
+    async function forgetVideo(url) {
+      try { (await caches.open(VCACHE)).delete(vKey(url)); } catch (e) {}
+      delete vmeta[vKey(url)];
+      saveMeta();
+    }
+    function queueDownload(url, name) {
+      if (!canCache()) return;
+      const key = vKey(url);
+      const m = vmeta[key];
+      if (m && (m.done || (m.fail && Date.now() - m.fail < 3600 * 1000))) return; // 저장됨 / 1시간 안에 실패했으면 쉬기
+      if (dlQueue.some((x) => x.key === key)) return;
+      dlQueue.push({ url, key, name });
+      runQueue();
+    }
+    async function runQueue() {
+      if (dlBusy || !dlQueue.length) return;
+      dlBusy = true;
+      const job = dlQueue.shift();
+      try {
+        await download(job);
+      } catch (e) {
+        vmeta[job.key] = Object.assign(vmeta[job.key] || {}, { fail: Date.now(), done: false });
+        saveMeta();
+      }
+      dlNote = "";
+      dlBusy = false;
+      runQueue();
+    }
+    async function download(job) {
+      const c = await caches.open(VCACHE);
+      if (await c.match(job.key)) { vmeta[job.key] = { done: true, used: Date.now() }; saveMeta(); return; }
+      let res = null;
+      for (const src of videoSources(job.url)) {
+        try {
+          const r = await fetch(src, { mode: "cors" }); // 다른 사이트 파일은 CORS 를 허락해야만 저장 가능 (드라이브 API 는 허락함)
+          const ct = r.headers.get("content-type") || "";
+          if (r.ok && r.body && !/^(text\/|application\/json)/i.test(ct)) { res = r; break; } // 안내 페이지(HTML) 등은 저장하지 않음
+        } catch (e) {}
+      }
+      if (!res) throw new Error("nocors");
+      const total = Number(res.headers.get("content-length")) || 0;
+      if (total && navigator.storage && navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        if (est.quota && est.quota - est.usage < total * 1.1) await pruneOld(true);
+      }
+      let got = 0;
+      const counted = res.body.pipeThrough(new TransformStream({
+        transform(chunk, ctl) {
+          got += chunk.byteLength;
+          dlNote = "영상 PC에 저장 중 " + (total ? Math.floor((got / total) * 100) + "%" : Math.round(got / 1048576) + "MB");
+          ctl.enqueue(chunk);
+        },
+      }));
+      await c.put(job.key, new Response(counted, { headers: { "Content-Type": res.headers.get("content-type") || "video/mp4" } }));
+      if (total && got < total) { await c.delete(job.key); throw new Error("short"); }
+      vmeta[job.key] = { done: true, used: Date.now(), size: got };
+      saveMeta();
+      // 한 개를 반복 중인 화면은 이번 재생이 끝나면 저장된 파일로 다시 시작
+      document.querySelectorAll("#stage video").forEach((v) => { if (v.dataset.key === job.key && !v.dataset.blob) v.loop = false; });
+    }
+    /** 오래 안 튼 영상 지우기 (all=true 면 지금 틀고 있는 것 말고 전부) */
+    async function pruneOld(all) {
+      if (!canCache()) return;
+      try {
+        const c = await caches.open(VCACHE);
+        const inUse = new Set(zones.flatMap((z) => z.items.filter((i) => i.type === "video").map((i) => vKey(i.url))));
+        for (const req of await c.keys()) {
+          const m = vmeta[req.url] || {};
+          if (inUse.has(req.url)) continue;
+          if (all || !m.used || Date.now() - m.used > KEEP_DAYS * 86400000) { await c.delete(req); delete vmeta[req.url]; }
+        }
+        saveMeta();
+      } catch (e) {}
+    }
 
     // ---------------- 서버와 연결 ----------------
     async function poll() {
@@ -256,7 +382,7 @@
 
     function setStatus(good) {
       $("barDot").className = "dot" + (good ? "" : " bad");
-      $("barSt").textContent = good ? "연결됨" + (firstErr() ? " · ⚠ " + firstErr() : "") : "연결 안 됨 (마지막 화면을 계속 보여주는 중)";
+      $("barSt").textContent = good ? "연결됨" + (dlNote ? " · " + dlNote : "") + (firstErr() ? " · ⚠ " + firstErr() : "") : "연결 안 됨 (마지막 화면을 계속 보여주는 중)";
       $("barName").textContent = screenName || screenId;
     }
 
@@ -331,6 +457,8 @@
     // ---------------- 시작 ----------------
     (function start() {
       keepAwake();
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // 저장한 영상을 브라우저가 지우지 않게
+      setTimeout(() => pruneOld(false), 60000);
       if (!screenId) { showPick(); return; }
       // 인터넷이 아직 안 붙었어도 마지막으로 받은 화면부터 바로 틀기
       try {

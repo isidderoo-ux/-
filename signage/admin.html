@@ -369,7 +369,7 @@
     </div>
   </div>
 
-  <script src="common.js?v=6"></script>
+  <script src="common.js?v=7"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     let PIN = sessionStorage.getItem("sg.pin") || "";
@@ -858,7 +858,8 @@
     $("lnUrl").addEventListener("input", () => {
       const u = $("lnUrl").value.trim();
       const g = sgGuessType(u);
-      if (u && sgDriveId(u)) $("lnHint").textContent = "구글 드라이브 링크예요. 종류(이미지/영상)를 골라 주세요. 파일은 \"링크가 있는 모든 사용자\"로 공유돼 있어야 합니다.";
+      if (u && sgDriveId(u)) $("lnHint").textContent = "구글 드라이브 링크예요. 종류(이미지/영상)를 골라 주세요. 파일은 \"링크가 있는 모든 사용자\"로 공유돼 있어야 합니다." +
+        (DRIVE_API_KEY ? " 영상은 각 PC에 저장해 두고 틀어요." : " ※ 100MB 넘는 영상은 드라이브 API 키가 설정돼 있어야 재생돼요.");
       else if (u && g) $("lnHint").textContent = `${SG_TYPE_LABEL[g]}(으)로 추가됩니다.`;
       else $("lnHint").textContent = "드라이브 링크는 파일을 \"링크가 있는 모든 사용자\"로 공유해야 송출 화면에서 열립니다.";
     });
