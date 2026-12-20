@@ -140,6 +140,27 @@
     .zmap button span { position: relative; text-shadow: 0 1px 4px rgba(0,0,0,.8); }
     .zmap button.on { border-color: var(--acc); box-shadow: inset 0 0 0 2px var(--acc); background: #52525b; }
 
+    /* 예약 */
+    .sched { background: #fff; border-radius: 14px; padding: 12px 14px; display: flex; gap: 14px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+    .sched.off { opacity: .5; }
+    .sched .tm { font-size: 28px; font-weight: 800; min-width: 86px; letter-spacing: -.02em; }
+    .sched .inf { flex: 1; min-width: 200px; }
+    .sched .inf b { font-size: 15px; }
+    .sched .inf div { font-size: 13px; color: #52525b; margin-top: 2px; }
+    .sched .th { width: 96px; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; overflow: hidden; position: relative; flex: none; }
+    .sched .th .zbox .zn { display: none; }
+    .sw { position: relative; width: 44px; height: 26px; border-radius: 999px; background: #d4d4d8; border: 0; flex: none; }
+    .sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; }
+    .sw.on { background: var(--ok); }
+    .sw.on::after { left: 21px; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .chip { border: 1.5px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; color: var(--sub); }
+    .chip.on { border-color: var(--ink); background: var(--ink); color: #fff; }
+    .chip.q { border-style: dashed; }
+    .sp { display: grid; grid-template-columns: 90px 1fr; gap: 10px 12px; align-items: center; }
+    .sp > span { font-size: 14px; font-weight: 700; }
+    .sp input[type=text], .sp input[type=time], .sp input[type=date] { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; font-size: 15px; }
+
     /* PC 설치 */
     .guide { background: #fff; border-radius: 16px; padding: 18px 20px; margin-bottom: 14px; line-height: 1.7; }
     .guide h3 { margin: 0 0 6px; }
@@ -176,6 +197,7 @@
         <button data-tab="home" class="on">홈</button>
         <button data-tab="media">미디어</button>
         <button data-tab="screens">화면 관리</button>
+        <button data-tab="sched">예약</button>
         <button data-tab="setup">PC 설치</button>
       </nav>
       <div class="right"><span id="updated"></span><button id="btnLogout">로그아웃</button></div>
@@ -239,6 +261,16 @@
         </div>
       </div>
 
+      <!-- 예약 -->
+      <div data-page="sched" class="hidden">
+        <div class="row" style="margin-bottom:6px">
+          <h2 style="margin:6px 0;flex:1">예약</h2>
+          <button class="btn acc" id="btnAddSched">+ 예약 추가</button>
+        </div>
+        <div class="note" id="schedClock" style="margin-bottom:14px"></div>
+        <div id="schedList"></div>
+      </div>
+
       <!-- PC 설치 -->
       <div data-page="setup" class="hidden">
         <h2>PC 설치 방법</h2>
@@ -288,7 +320,20 @@
         <h2 id="sendTitle">송출하기</h2>
         <button class="btn" id="btnSendClose">닫기</button>
       </div>
-      <div class="panel" style="margin-top:6px">
+      <div class="panel hidden" id="schedPanel" style="margin-top:6px">
+        <div class="sp">
+          <span>이름</span><input type="text" id="scName" maxlength="40" placeholder="예: 주일 예배 안내 (비워도 돼요)" />
+          <span>시각</span><div><input type="time" id="scTime" value="09:00" /></div>
+          <span>반복</span>
+          <div>
+            <div class="chips" id="scDays"></div>
+            <label class="note" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="scOnce" /> 한 번만 — 날짜 <input type="date" id="scDate" /></label>
+          </div>
+          <span>화면</span><div class="chips" id="scScreens"></div>
+          <span>내용</span><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="scOff" /> 검은 화면으로 바꾸기 (끝나는 시각에 쓰기 좋아요)</label>
+        </div>
+      </div>
+      <div class="panel" style="margin-top:6px" id="contentPanel">
         <h3>화면 나누기</h3>
         <div class="lays" id="lays"></div>
         <div id="zwrap">
@@ -303,8 +348,10 @@
         </div>
         <button class="btn acc full" id="btnDoSend">송출</button>
       </div>
-      <div class="mgrid" id="pickGrid"></div>
-      <div class="note" id="pickEmpty" style="margin-top:14px"></div>
+      <div id="pickWrap">
+        <div class="mgrid" id="pickGrid"></div>
+        <div class="note" id="pickEmpty" style="margin-top:14px"></div>
+      </div>
     </div>
   </div>
 
@@ -335,7 +382,7 @@
     }
     const ERR = { pin: "관리자 번호가 틀렸어요.", locked: "번호를 여러 번 틀려서 10분간 잠겼어요.", busy: "서버가 바빠요. 잠시 뒤 다시 해 주세요.",
       type: "이 종류는 쓸 수 없어요.", url: "https:// 로 시작하는 주소를 넣어 주세요.", big: "파일이 너무 커요.", full: "미디어가 너무 많아요. 안 쓰는 것을 지워 주세요.",
-      noscreen: "화면을 골라 주세요.", nourl: "서버 주소(SIGNAGE_URL)가 아직 설정되지 않았어요.\nsignage/common.js 를 확인하세요." };
+      noscreen: "화면을 골라 주세요.", time: "시각을 넣어 주세요.", days: "요일이나 날짜를 골라 주세요.", empty: "틀 미디어를 골라 주세요.", nosched: "예약을 찾을 수 없어요.", nourl: "서버 주소(SIGNAGE_URL)가 아직 설정되지 않았어요.\nsignage/common.js 를 확인하세요." };
     async function call(body, opts) {
       opts = opts || {};
       if (!opts.quiet) busy(true);
@@ -416,6 +463,7 @@
       if (tab === "media") renderMedia();
       if (tab === "screens" && !scrDraft) renderScreens();
       if (tab === "setup") renderSetup();
+      if (tab === "sched") renderSched();
     }
 
     // ---------------- 탭 ----------------
@@ -427,6 +475,7 @@
       if (t === "media") renderMedia();
       if (t === "screens") { scrDraft = null; renderScreens(); }
       if (t === "setup") renderSetup();
+      if (t === "sched") renderSched();
     }
 
     // ---------------- 미리보기 그림 ----------------
@@ -512,10 +561,13 @@
     let zdraft = [[], [], [], []]; // 칸마다 [{m, sec}] (모양을 바꿔도 칸 내용은 남겨 둠)
     let zone = 0;                  // 지금 고르는 칸
     let fit = "contain";
+    let mode = "send";             // "send" 바로 송출 / "sched" 예약 저장
+    let sc = null;                 // 예약 편집 중인 값 { id, screens:Set, days:Set }
     const nZones = () => SG_LAYOUTS[layout].zones.length;
     const plist = () => zdraft[zone];
     $("btnSend").addEventListener("click", openSend);
     function openSend() {
+      mode = "send";
       const ids = [...selected];
       const names = ids.map((id) => (S.screens.find((s) => s.id === id) || {}).name).filter(Boolean);
       $("sendTitle").textContent = (names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} 외 ${names.length - 2}대`) + "에 송출";
@@ -527,6 +579,10 @@
       zone = 0;
       fit = a && a.fit === "cover" ? "cover" : "contain";
       $("optSound").checked = !!(a && a.sound);
+      showModal();
+    }
+    function showModal() {
+      $("schedPanel").classList.toggle("hidden", mode !== "sched");
       $("sendModal").classList.remove("hidden");
       document.body.style.overflow = "hidden";
       renderSend();
@@ -573,8 +629,17 @@
       $("plist").querySelectorAll("[data-dn]").forEach((b) => b.addEventListener("click", () => { const i = +b.dataset.dn; if (i < pl.length - 1) { [pl[i + 1], pl[i]] = [pl[i], pl[i + 1]]; renderSend(); } }));
       $("plist").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { pl.splice(+b.dataset.rm, 1); renderSend(); }));
       const any = zdraft.slice(0, nZones()).some((z) => z.length);
-      $("btnDoSend").disabled = !any;
-      $("btnDoSend").textContent = `${selected.size}대에 송출`;
+      const off = mode === "sched" && $("scOff").checked;
+      $("contentPanel").querySelectorAll("h3, .lays, #zwrap, .plist, .opts").forEach((el) => (el.style.display = off ? "none" : ""));
+      $("pickWrap").classList.toggle("hidden", off);
+      if (mode === "sched") {
+        renderSchedPanel();
+        $("btnDoSend").disabled = !(any || off) || !sc.screens.size;
+        $("btnDoSend").textContent = sc.id ? "예약 고치기" : "예약 저장";
+      } else {
+        $("btnDoSend").disabled = !any;
+        $("btnDoSend").textContent = `${selected.size}대에 송출`;
+      }
 
       $("pickGrid").innerHTML = S.media.map((m) => {
         const nums = pl.map((it, i) => (it.m === m.id ? i + 1 : 0)).filter(Boolean);
@@ -593,6 +658,17 @@
     $("btnDoSend").addEventListener("click", async () => {
       const zones = zdraft.slice(0, nZones()).map((z) => ({ items: z.map((it) => ({ m: it.m, sec: it.sec || defSec(mediaById(it.m)) })) }));
       $("btnDoSend").disabled = true;
+      if (mode === "sched") {
+        const once = $("scOnce").checked;
+        try {
+          await call({ action: "saveSchedule", id: sc.id, name: $("scName").value.trim(), time: $("scTime").value,
+            days: once ? [] : [...sc.days], date: once ? $("scDate").value : "", screens: [...sc.screens],
+            layout, zones, fit, sound: $("optSound").checked, off: $("scOff").checked, on: sc.on });
+          closeSend();
+          toast("예약을 저장했어요");
+        } catch (e) { $("btnDoSend").disabled = false; }
+        return;
+      }
       try {
         await call({ action: "send", screens: [...selected], layout, zones, items: zones[0].items, fit, sound: $("optSound").checked }); // items: 예전 서버용
         closeSend();
@@ -601,6 +677,97 @@
         $("btnDoSend").disabled = false;
       }
     });
+
+    // ---------------- 예약 ----------------
+    const DOW = ["일", "월", "화", "수", "목", "금", "토"];
+    function daysText(x) {
+      if (x.date) return x.date.replace(/^(\d+)-0?(\d+)-0?(\d+)$/, "$1년 $2월 $3일") + " 한 번";
+      const d = (x.days || []).slice().sort().join("");
+      if (d === "0123456") return "매일";
+      if (d === "12345") return "평일";
+      if (d === "06") return "주말";
+      return "매주 " + (x.days || []).slice().sort().map((i) => DOW[i]).join("·");
+    }
+    function showText(sh) {
+      if (sh.off) return "⬛ 검은 화면";
+      const lay = SG_LAYOUTS[sh.layout] || SG_LAYOUTS.full;
+      const names = sh.zones.map((z) => { const ms = z.items.map((it) => mediaById(it.m)).filter(Boolean); return ms.length ? sgEsc(ms[0].name) + (ms.length > 1 ? ` 외 ${ms.length - 1}` : "") : "-"; });
+      return (sh.layout !== "full" ? lay.name + " · " : "") + names.join(" / ") + (sh.sound ? " 🔊" : "");
+    }
+    function showThumb(sh) {
+      if (sh.off) return "";
+      const lay = SG_LAYOUTS[sh.layout] || SG_LAYOUTS.full;
+      return lay.zones.map((r, i) => { const z = sh.zones[i]; const m = z && z.items[0] && mediaById(z.items[0].m);
+        return `<div class="zbox" style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%">${m ? thumbHtml(m) : ""}</div>`; }).join("");
+    }
+    function renderSched() {
+      if (!S) return;
+      $("schedClock").textContent = `서버 시각 ${S.clock || "-"} (${S.tz === "Asia/Seoul" ? "한국 시간" : S.tz || ""}) · 송출 화면이 하나라도 켜져 있으면 정한 시각 1분 안에 바뀌어요. 예약 뒤에 직접 송출하면 다음 예약까지는 직접 보낸 내용이 나옵니다.`;
+      const list = S.schedules || [];
+      const scrName = (id) => (S.screens.find((s) => s.id === id) || {}).name || "";
+      $("schedList").innerHTML = list.length ? list.map((x) => {
+        const names = x.screens.map(scrName).filter(Boolean);
+        const scr = names.length === S.screens.length ? "모든 화면" : names.join(", ");
+        const done = x.date && x.last;
+        return `<div class="sched ${x.on && !done ? "" : "off"}" data-id="${x.id}">
+          <button class="sw ${x.on ? "on" : ""}" data-act="tog" title="켜기/끄기"></button>
+          <div class="tm">${x.time}</div>
+          <div class="th">${showThumb(x.show)}</div>
+          <div class="inf"><b>${sgEsc(x.name || (x.show.off ? "화면 끄기" : "송출 예약"))}</b>
+            <div>🗓 ${daysText(x)}${done ? " · 실행됨" : ""}${x.last && !done ? ` · 마지막 실행 ${x.last.slice(5)}` : ""}</div>
+            <div>📺 ${sgEsc(scr || "화면 없음")}</div>
+            <div>▶ ${showText(x.show)}</div></div>
+          <div class="row">
+            <button class="btn sm" data-act="run" title="예약 시각을 기다리지 않고 지금 이 내용을 송출">지금 틀기</button>
+            <button class="btn sm" data-act="edit">고치기</button>
+            <button class="btn sm danger" data-act="del">삭제</button>
+          </div></div>`;
+      }).join("") : `<div class="panel note">아직 예약이 없어요. "+ 예약 추가"를 눌러 시각·요일·화면·내용을 정하세요.<br>예: 평일 09:00 3층 → 예배 안내 영상, 22:00 모든 화면 → 검은 화면</div>`;
+      $("schedList").querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", async () => {
+        const x = list.find((y) => y.id === b.closest(".sched").dataset.id);
+        if (b.dataset.act === "edit") openSched(x);
+        if (b.dataset.act === "del" && confirm(`${x.time} 예약을 지울까요?`)) { await call({ action: "deleteSchedule", id: x.id }); toast("지웠어요"); }
+        if (b.dataset.act === "run") { await call({ action: "runSchedule", id: x.id }); toast("지금 송출했어요. 5초 안에 바뀝니다"); }
+        if (b.dataset.act === "tog") {
+          await call({ action: "saveSchedule", id: x.id, name: x.name, time: x.time, days: x.days, date: x.date, screens: x.screens, ...x.show, on: !x.on });
+          toast(x.on ? "예약을 껐어요" : "예약을 켰어요");
+        }
+      }));
+    }
+    $("btnAddSched").addEventListener("click", () => openSched(null));
+    function openSched(x) {
+      mode = "sched";
+      const sh = x ? x.show : null;
+      sc = { id: x ? x.id : "", on: x ? x.on : true, screens: new Set(x ? x.screens : [...selected]), days: new Set(x ? x.days : [0, 1, 2, 3, 4, 5, 6]) };
+      $("sendTitle").textContent = x ? "예약 고치기" : "예약 추가";
+      $("scName").value = x ? x.name || "" : "";
+      $("scTime").value = x ? x.time : "09:00";
+      $("scOnce").checked = !!(x && x.date);
+      $("scDate").value = x && x.date ? x.date : (S.clock || "").slice(0, 10);
+      $("scOff").checked = !!(sh && sh.off);
+      layout = sh && !sh.off && SG_LAYOUTS[sh.layout] ? sh.layout : "full";
+      zdraft = [0, 1, 2, 3].map((i) => (sh && !sh.off && sh.zones[i] ? sh.zones[i].items.filter((it) => mediaById(it.m)).map((it) => ({ m: it.m, sec: it.sec })) : []));
+      zone = 0;
+      fit = sh && sh.fit === "cover" ? "cover" : "contain";
+      $("optSound").checked = !!(sh && sh.sound);
+      showModal();
+    }
+    function renderSchedPanel() {
+      const once = $("scOnce").checked;
+      const quick = [["매일", [0, 1, 2, 3, 4, 5, 6]], ["평일", [1, 2, 3, 4, 5]], ["주말", [0, 6]]];
+      $("scDays").innerHTML = DOW.map((d, i) => `<button class="chip ${!once && sc.days.has(i) ? "on" : ""}" data-d="${i}">${d}</button>`).join("") +
+        quick.map(([n], i) => `<button class="chip q" data-q="${i}">${n}</button>`).join("");
+      $("scDays").style.opacity = once ? ".4" : "";
+      $("scDays").querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => { const i = +b.dataset.d; sc.days.has(i) ? sc.days.delete(i) : sc.days.add(i); $("scOnce").checked = false; renderSend(); }));
+      $("scDays").querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => { sc.days = new Set(quick[+b.dataset.q][1]); $("scOnce").checked = false; renderSend(); }));
+      const all = S.screens.every((s) => sc.screens.has(s.id));
+      $("scScreens").innerHTML = S.screens.map((s) => `<button class="chip ${sc.screens.has(s.id) ? "on" : ""}" data-s="${s.id}">${sgEsc(s.name)}</button>`).join("") +
+        `<button class="chip q" data-all="1">${all ? "모두 해제" : "모두"}</button>`;
+      $("scScreens").querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.s; sc.screens.has(id) ? sc.screens.delete(id) : sc.screens.add(id); renderSend(); }));
+      $("scScreens").querySelector("[data-all]").addEventListener("click", () => { sc.screens = all ? new Set() : new Set(S.screens.map((s) => s.id)); renderSend(); });
+    }
+    ["scOnce", "scOff"].forEach((id) => $(id).addEventListener("change", () => renderSend()));
+    $("scDate").addEventListener("change", () => { $("scOnce").checked = true; renderSend(); });
 
     // ---------------- 미디어 ----------------
     function usedBy(id) {

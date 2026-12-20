@@ -25,6 +25,8 @@
 
 const ADMIN_PIN = "0000"; // ★ 꼭 바꾸세요
 const DEFAULT_SCREENS = 7; // 처음 만들 화면 수 (관리 페이지에서 언제든 추가·삭제)
+const TIMEZONE = "Asia/Seoul"; // 예약 시각 기준
+const MAX_SCHEDULES = 100;
 const FOLDER_NAME = "사이니지 미디어";
 const MAX_UPLOAD_MB = 30; // 관리 페이지에서 바로 올릴 수 있는 파일 크기 (더 큰 영상은 드라이브에 직접 올리고 링크로 추가)
 const MEDIA_TYPES = ["image", "video", "web", "youtube"];
@@ -52,6 +54,9 @@ function doPost(e) {
     if (d.action === "check") return json({ ok: true });
     if (d.action === "state") return json(adminState());
     if (d.action === "send") return json(withLock(() => send(d)));
+    if (d.action === "saveSchedule") return json(withLock(() => saveSchedule(d)));
+    if (d.action === "deleteSchedule") return json(withLock(() => deleteSchedule(d)));
+    if (d.action === "runSchedule") return json(withLock(() => runSchedule(d)));
     if (d.action === "command") return json(withLock(() => command(d)));
     if (d.action === "saveScreens") return json(withLock(() => saveScreens(d)));
     if (d.action === "addMedia") return json(withLock(() => addMedia(d)));
@@ -151,6 +156,7 @@ function pinFail() {
 //  송출 화면
 // ---------------------------------------------------------------------
 function poll(d) {
+  runDueSchedules();
   const st = getState();
   const id = String(d.screen || "");
   const scr = st.screens.filter((s) => s.id === id)[0];
@@ -197,6 +203,7 @@ function resolve(a, media) {
 //  관리 페이지
 // ---------------------------------------------------------------------
 function adminState() {
+  runDueSchedules();
   const st = getState();
   const keys = st.screens.map((s) => "sg_seen_" + s.id);
   const got = cache().getAll(keys);
@@ -209,7 +216,8 @@ function adminState() {
     const t = Number(props().getProperty("sg_lastseen_" + s.id) || "0");
     if (t) seen[s.id] = { t: t, old: true };
   });
-  return { ok: true, screens: st.screens, media: st.media, assign: st.assign, seen: seen, now: Date.now(), maxUploadMb: MAX_UPLOAD_MB };
+  return { ok: true, screens: st.screens, media: st.media, assign: st.assign, seen: seen, now: Date.now(), maxUploadMb: MAX_UPLOAD_MB,
+    schedules: st.schedules || [], clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
 }
 
 function screenIds(st, d) {
@@ -221,6 +229,13 @@ function send(d) {
   const st = getState();
   const ids = screenIds(st, d);
   if (!ids.length) return { ok: false, error: "noscreen" };
+  applyShow(st, ids, cleanShow(st, d));
+  saveState(st);
+  return adminState();
+}
+
+/** 보낼 내용 정리: { layout, zones, fit, sound, off } */
+function cleanShow(st, d) {
   const mediaIds = st.media.map((m) => m.id);
   const cleanItems = (list) => (Array.isArray(list) ? list : [])
     .slice(0, 50)
@@ -230,20 +245,136 @@ function send(d) {
   const given = Array.isArray(d.zones) ? d.zones : [{ items: d.items }];
   const zones = [];
   for (let i = 0; i < LAYOUT_ZONES[layout]; i++) zones.push({ items: d.off ? [] : cleanItems((given[i] || {}).items) });
+  return { layout: layout, zones: zones, fit: d.fit === "cover" ? "cover" : "contain", sound: !!d.sound, off: !!d.off };
+}
+
+function applyShow(st, ids, show) {
   const rev = nextRev(st);
   ids.forEach((id) => {
     const old = st.assign[id] || {};
     st.assign[id] = {
-      layout: layout,
-      zones: zones,
-      fit: d.fit === "cover" ? "cover" : "contain",
-      sound: !!d.sound,
-      off: !!d.off,
+      layout: show.layout,
+      zones: JSON.parse(JSON.stringify(show.zones)),
+      fit: show.fit,
+      sound: show.sound,
+      off: show.off,
       rev: rev,
       cmd: old.cmd || null,
       at: Date.now(),
     };
   });
+}
+
+// ---------------------------------------------------------------------
+//  예약: 정한 시각에 정한 화면으로 자동 송출
+//   - 송출 화면이 5초마다 물어볼 때(또는 관리 페이지가 열려 있을 때) 1분에 한 번 확인합니다.
+//   - PC가 꺼져 있다 켜져도 지난 24시간 안에 놓친 예약은 시간 순서대로 적용돼서, 지금 나와야 할 화면이 나옵니다.
+//   - 예약 뒤에 관리 페이지에서 직접 송출하면 다음 예약 시각까지는 직접 보낸 내용이 유지됩니다.
+// ---------------------------------------------------------------------
+function nowParts(msAgo) {
+  const dt = new Date(Date.now() - (msAgo || 0));
+  return {
+    date: Utilities.formatDate(dt, TIMEZONE, "yyyy-MM-dd"),
+    time: Utilities.formatDate(dt, TIMEZONE, "HH:mm"),
+    dow: Number(Utilities.formatDate(dt, TIMEZONE, "u")) % 7, // 0=일 … 6=토
+  };
+}
+
+/** 이 예약이 지금(now) 이전에 마지막으로 돌아왔어야 할 시각 "yyyy-MM-dd HH:mm" (24시간 안, 없으면 "") */
+function lastOccurrence(sc, nowStr) {
+  for (let k = 0; k <= 1; k++) {
+    const p = nowParts(k * 86400000);
+    const ok = sc.date ? sc.date === p.date : (sc.days || []).indexOf(p.dow) >= 0;
+    const occ = p.date + " " + sc.time;
+    if (ok && occ <= nowStr) return occ;
+  }
+  return "";
+}
+
+function runDueSchedules() {
+  const p = nowParts();
+  const nowStr = p.date + " " + p.time;
+  if (cache().get("sg_schedmin") === nowStr) return; // 1분에 한 번만
+  cache().put("sg_schedmin", nowStr, 120);
+  let st = getState();
+  if (!(st.schedules || []).some((sc) => sc.on)) return;
+  const due = dueList(st, nowStr);
+  if (!due.length) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return;
+  try {
+    cache().remove("sg_state");
+    st = getState();
+    const list = dueList(st, nowStr);
+    list.forEach((x) => {
+      const ids = screenIds(st, { screens: x.sc.screens });
+      if (ids.length) applyShow(st, ids, x.sc.show);
+      x.sc.last = x.occ;
+    });
+    if (list.length) saveState(st);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function dueList(st, nowStr) {
+  return (st.schedules || [])
+    .filter((sc) => sc.on)
+    .map((sc) => ({ sc: sc, occ: lastOccurrence(sc, nowStr) }))
+    .filter((x) => x.occ && x.occ > (x.sc.last || "") && x.occ >= (x.sc.from || ""))
+    .sort((a, b) => (a.occ < b.occ ? -1 : 1)); // 오래된 것부터 → 가장 최근 예약이 마지막에 덮어씀
+}
+
+function saveSchedule(d) {
+  const st = getState();
+  st.schedules = st.schedules || [];
+  const ids = screenIds(st, d);
+  if (!ids.length) return { ok: false, error: "noscreen" };
+  const time = String(d.time || "");
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { ok: false, error: "time" };
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(d.date || "")) ? String(d.date) : "";
+  const days = date ? [] : (Array.isArray(d.days) ? d.days : []).map(Number).filter((x, i, a) => x >= 0 && x <= 6 && a.indexOf(x) === i).sort();
+  if (!date && !days.length) return { ok: false, error: "days" };
+  const show = cleanShow(st, d);
+  if (!show.off && !show.zones.some((z) => z.items.length)) return { ok: false, error: "empty" };
+  const p = nowParts();
+  let sc = st.schedules.filter((x) => x.id === String(d.id || ""))[0];
+  if (!sc) {
+    if (st.schedules.length >= MAX_SCHEDULES) return { ok: false, error: "full" };
+    sc = { id: newId("r", st.schedules) };
+    st.schedules.push(sc);
+  }
+  Object.assign(sc, {
+    name: safe(d.name, 40),
+    screens: ids,
+    time: time,
+    days: days,
+    date: date,
+    show: show,
+    on: d.on !== false,
+    from: p.date + " " + p.time, // 저장한 뒤부터 돌아오는 시각만 (저장하자마자 지난 시각이 적용되지 않게)
+    last: "",
+  });
+  st.schedules.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+  saveState(st);
+  return adminState();
+}
+
+function deleteSchedule(d) {
+  const st = getState();
+  st.schedules = (st.schedules || []).filter((x) => x.id !== String(d.id));
+  saveState(st);
+  return adminState();
+}
+
+/** 예약 내용을 지금 바로 송출 (미리 확인용) */
+function runSchedule(d) {
+  const st = getState();
+  const sc = (st.schedules || []).filter((x) => x.id === String(d.id))[0];
+  if (!sc) return { ok: false, error: "nosched" };
+  const ids = screenIds(st, { screens: sc.screens });
+  if (!ids.length) return { ok: false, error: "noscreen" };
+  applyShow(st, ids, sc.show);
   saveState(st);
   return adminState();
 }
@@ -280,6 +411,7 @@ function saveScreens(d) {
     if (!used[id]) delete st.assign[id];
   });
   st.screens = screens;
+  (st.schedules || []).forEach((sc) => (sc.screens = sc.screens.filter((id) => used[id])));
   saveState(st);
   return adminState();
 }
@@ -330,6 +462,9 @@ function deleteMedia(d) {
     const a = st.assign[k];
     a.zones = zonesOf(a).map((z) => ({ items: (z.items || []).filter((it) => it.m !== id) }));
     delete a.items;
+  });
+  (st.schedules || []).forEach((sc) => {
+    sc.show.zones = sc.show.zones.map((z) => ({ items: z.items.filter((it) => it.m !== id) }));
   });
   if (m.drive) {
     try { DriveApp.getFileById(m.drive).setTrashed(true); } catch (e) {}
