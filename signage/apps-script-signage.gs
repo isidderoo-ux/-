@@ -27,6 +27,8 @@ const ADMIN_PIN = "0000"; // ★ 꼭 바꾸세요
 const DEFAULT_SCREENS = 7; // 처음 만들 화면 수 (관리 페이지에서 언제든 추가·삭제)
 const TIMEZONE = "Asia/Seoul"; // 예약 시각 기준
 const MAX_SCHEDULES = 100;
+// 화면에서 내용이 나오는 영역: full 전체 / square 가운데 정사각형 / wide 가운데 16:9 (세로형 모니터용)
+const FRAMES = ["full", "square", "wide"];
 const FOLDER_NAME = "사이니지 미디어";
 const MAX_UPLOAD_MB = 30; // 관리 페이지에서 바로 올릴 수 있는 파일 크기 (더 큰 영상은 드라이브에 직접 올리고 링크로 추가)
 const MEDIA_TYPES = ["image", "video", "web", "youtube"];
@@ -172,7 +174,7 @@ function poll(d) {
   }
 
   const a = st.assign[id] || { rev: 0 };
-  const out = { ok: true, name: scr.name, rev: a.rev || 0, cmd: a.cmd || null, now: now };
+  const out = { ok: true, name: scr.name, frame: scr.frame || "full", rev: a.rev || 0, cmd: a.cmd || null, now: now };
   if (Number(d.rev) === Number(a.rev || 0) && d.rev !== undefined && d.rev !== null) out.same = true;
   else out.show = resolve(a, st.media);
   return out;
@@ -404,7 +406,7 @@ function saveScreens(d) {
     let id = String((s && s.id) || "");
     if (!/^[a-z0-9]{1,12}$/.test(id) || used[id]) id = newId("s", st.screens.concat(screens));
     used[id] = 1;
-    screens.push({ id: id, name: name });
+    screens.push({ id: id, name: name, frame: FRAMES.indexOf(s && s.frame) > 0 ? s.frame : "full" });
   });
   if (!screens.length) return { ok: false, error: "empty" };
   Object.keys(st.assign).forEach((id) => {
