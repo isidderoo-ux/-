@@ -10,6 +10,7 @@
       font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
     body.hide-cursor, body.hide-cursor * { cursor: none !important; }
     #stage { position: fixed; inset: 0; background: #000; }
+    .zone { position: absolute; overflow: hidden; background: #000; }
     .layer { position: absolute; inset: 0; opacity: 0; transition: opacity .6s ease; background: #000; }
     .layer.on { opacity: 1; }
     .layer img, .layer video, .layer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
@@ -66,7 +67,7 @@
     <div class="msg" id="pickMsg"></div>
   </div>
 
-  <script src="common.js?v=3"></script>
+  <script src="common.js?v=4"></script>
   <script>
     const POLL_MS = 5000;
     const $ = (id) => document.getElementById(id);
@@ -77,91 +78,103 @@
     let screenName = localStorage.getItem("sg.name") || "";
     let curRev = null;      // 지금 틀고 있는 송출 번호
     let show = null;        // { items, fit, sound, off }
-    let idx = 0;            // 플레이리스트 몇 번째
-    let token = 0;          // 바뀐 뒤 늦게 끝난 이전 항목 무시용
-    let advTimer = null;
-    let lastErr = "";
+    let zones = [];         // 칸마다 { el, items, idx, token, timer, err, main }
     let fails = 0;
     let soundBlocked = false; // 브라우저가 소리 자동재생을 막은 적이 있으면 true (클릭하면 풀림)
     let lastCmd = localStorage.getItem("sg.cmd");
 
     // ---------------- 재생 ----------------
-    function clearAdv() { if (advTimer) { clearTimeout(advTimer); advTimer = null; } }
+    // 한 화면을 여러 칸(분할)으로 나누고, 칸마다 자기 순서대로 반복 재생
+    const firstErr = () => (zones.find((z) => z.err) || {}).err || "";
 
     function apply(newShow, rev) {
       curRev = rev;
       show = newShow || { items: [] };
       try { localStorage.setItem("sg.last", JSON.stringify({ screen: screenId, rev: rev, show: show })); } catch (e) {}
-      idx = 0;
-      $("stage").className = show.fit === "cover" ? "fit-cover" : "";
-      render();
+      const stage = $("stage");
+      zones.forEach((z) => { z.token++; if (z.timer) clearTimeout(z.timer); });
+      stage.innerHTML = "";
+      stage.className = show.fit === "cover" ? "fit-cover" : "";
+      const lay = SG_LAYOUTS[show.layout] || SG_LAYOUTS.full;
+      const zs = Array.isArray(show.zones) && show.zones.length ? show.zones : [{ items: show.items || [] }];
+      zones = lay.zones.map((r, i) => {
+        const el = document.createElement("div");
+        el.className = "zone";
+        el.style.cssText = `left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%`;
+        stage.appendChild(el);
+        return { el, items: ((zs[i] || {}).items) || [], idx: 0, token: 0, timer: null, err: "", main: i === 0 };
+      });
+      const empty = !show.off && zones.every((z) => !z.items.length);
+      $("idle").style.display = empty ? "flex" : "none";
+      $("idleName").textContent = screenName || "";
+      zones.forEach(render);
     }
 
-    function render() {
-      clearAdv();
-      const my = ++token;
-      const items = (show && !show.off && show.items) || [];
-      $("idle").style.display = show && !show.off && !items.length ? "flex" : "none";
-      $("idleName").textContent = screenName || "";
-      if (!items.length) { swapIn(null); return; }
-      if (idx >= items.length) idx = 0;
-      const it = items[idx];
+    function render(z) {
+      if (z.timer) { clearTimeout(z.timer); z.timer = null; }
+      const my = ++z.token;
+      const items = show && !show.off ? z.items : [];
+      if (!items.length) { swapIn(z, null); return; }
+      if (z.idx >= items.length) z.idx = 0;
+      const it = items[z.idx];
       const single = items.length === 1;
+      const useSound = show.sound && z.main; // 소리는 첫 번째 칸만 (여러 칸 소리가 겹치지 않게)
       const layer = document.createElement("div");
       layer.className = "layer";
-      const next = (delayMs) => {
-        if (single && !lastErr) return;
-        advTimer = setTimeout(() => { if (my === token) { idx = (idx + 1) % items.length; render(); } }, delayMs);
-      };
+      const live = () => my === z.token;
+      const advance = () => { if (live()) { z.idx = (z.idx + 1) % items.length; render(z); } };
+      const next = (delayMs) => { if (!single) z.timer = setTimeout(advance, delayMs); };
       const failed = (msg) => {
-        if (my !== token) return;
-        lastErr = msg + ": " + (it.name || "");
-        swapIn(layer);
-        if (single) advTimer = setTimeout(() => { if (my === token) render(); }, 15000); // 한 개뿐이면 잠시 뒤 다시 시도
-        else next(3000);
+        if (!live()) return;
+        z.err = msg + ": " + (it.name || "");
+        swapIn(z, layer);
+        if (z.timer) clearTimeout(z.timer);
+        z.timer = setTimeout(single ? () => live() && render(z) : advance, single ? 15000 : 3000); // 한 개뿐이면 잠시 뒤 다시 시도
       };
-      const ok = () => { if (my === token) lastErr = ""; };
+      const ok = () => { if (live()) z.err = ""; };
 
       if (it.type === "image") {
         const img = new Image();
-        img.onload = () => { if (my !== token) return; ok(); swapIn(layer); next((it.sec || 10) * 1000); };
+        img.onload = () => { if (!live()) return; ok(); swapIn(z, layer); next((it.sec || 10) * 1000); };
         img.onerror = () => failed("이미지를 열 수 없음");
         img.src = it.url;
         layer.appendChild(img);
       } else if (it.type === "video") {
         const v = document.createElement("video");
         v.playsInline = true; v.preload = "auto"; v.loop = single;
-        v.muted = !show.sound || soundBlocked;
+        v.muted = !useSound || soundBlocked;
+        v.dataset.sound = useSound ? "1" : "";
         let shown = false;
         v.addEventListener("canplay", () => {
-          if (my !== token || shown) return;
-          shown = true; ok(); swapIn(layer); tryPlay(v);
+          if (!live() || shown) return;
+          shown = true; ok(); swapIn(z, layer); tryPlay(v);
+          if (z.timer) { clearTimeout(z.timer); z.timer = null; }
         });
-        v.addEventListener("ended", () => { if (my === token && !single) { idx = (idx + 1) % items.length; render(); } });
+        v.addEventListener("ended", () => { if (!single) advance(); });
         v.addEventListener("error", () => failed("영상을 열 수 없음"));
         v.src = it.url;
         layer.appendChild(v);
         // 너무 오래 안 열리면(네트워크 문제) 다음으로
-        advTimer = setTimeout(() => { if (!shown) failed("영상 불러오기 시간 초과"); }, 45000);
+        z.timer = setTimeout(() => { if (!shown) failed("영상 불러오기 시간 초과"); }, 45000);
       } else {
         const f = document.createElement("iframe");
         f.allow = "autoplay; fullscreen; encrypted-media";
         f.referrerPolicy = "strict-origin-when-cross-origin";
         if (it.type === "youtube") {
           const y = sgYoutubeId(it.url);
-          const p = new URLSearchParams({ autoplay: "1", mute: show.sound ? "0" : "1", controls: "0", rel: "0",
+          const p = new URLSearchParams({ autoplay: "1", mute: useSound ? "0" : "1", controls: "0", rel: "0",
             modestbranding: "1", playsinline: "1", loop: single ? "1" : "0", playlist: y });
           f.src = "https://www.youtube.com/embed/" + y + "?" + p;
         } else {
           f.src = it.url;
         }
         let shown = false;
-        const showIt = () => { if (shown || my !== token) return; shown = true; ok(); swapIn(layer); next((it.sec || 30) * 1000); };
+        const showIt = () => { if (shown || !live()) return; shown = true; ok(); swapIn(z, layer); next((it.sec || 30) * 1000); };
         f.onload = showIt;
         setTimeout(showIt, 4000);
         layer.appendChild(f);
       }
-      $("stage").appendChild(layer);
+      z.el.appendChild(layer);
     }
 
     function tryPlay(v) {
@@ -178,9 +191,8 @@
       });
     }
 
-    function swapIn(layer) {
-      const stage = $("stage");
-      const olds = Array.from(stage.children).filter((x) => x !== layer);
+    function swapIn(z, layer) {
+      const olds = Array.from(z.el.children).filter((x) => x !== layer);
       if (layer) requestAnimationFrame(() => requestAnimationFrame(() => layer.classList.add("on")));
       olds.forEach((o) => {
         o.classList.remove("on");
@@ -192,14 +204,14 @@
     document.addEventListener("click", () => {
       soundBlocked = false;
       $("mute").style.display = "none";
-      if (show && show.sound) document.querySelectorAll("#stage video").forEach((v) => { v.muted = false; v.play().catch(() => {}); });
+      document.querySelectorAll("#stage video[data-sound='1']").forEach((v) => { v.muted = false; v.play().catch(() => {}); });
     });
 
     // ---------------- 서버와 연결 ----------------
     async function poll() {
       if (!screenId) return;
       try {
-        const r = await sgApi({ action: "poll", screen: screenId, rev: curRev, playing: curRev, idx: idx, err: lastErr,
+        const r = await sgApi({ action: "poll", screen: screenId, rev: curRev, playing: curRev, idx: zones[0] ? zones[0].idx : 0, idxs: zones.map((z) => z.idx), err: firstErr(),
           w: screen.width, h: screen.height }, 15000);
         if (!r.ok) {
           if (r.error === "noscreen") { showPick("이 화면이 관리 페이지에서 삭제됐어요. 다시 골라 주세요.", r.screens); return; }
@@ -234,7 +246,7 @@
 
     function setStatus(good) {
       $("barDot").className = "dot" + (good ? "" : " bad");
-      $("barSt").textContent = good ? "연결됨" + (lastErr ? " · ⚠ " + lastErr : "") : "연결 안 됨 (마지막 화면을 계속 보여주는 중)";
+      $("barSt").textContent = good ? "연결됨" + (firstErr() ? " · ⚠ " + firstErr() : "") : "연결 안 됨 (마지막 화면을 계속 보여주는 중)";
       $("barName").textContent = screenName || screenId;
     }
 
