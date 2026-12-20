@@ -5,11 +5,6 @@
 // =====================================================================
 const SIGNAGE_URL = "https://script.google.com/macros/s/AKfycbzBIXMXvv2_yZCYQX8L5IBlxD2wzIL9sICYavArIoxr-kaqb-LpTcX3UPHrfwY2FXUF3w/exec";
 
-// 구글 드라이브 API 키 (100MB 넘는 드라이브 영상 재생용, 없으면 "")
-// 구글 클라우드 콘솔에서 만들고, "웹사이트 제한: https://event.beommy.com/*" + "API 제한: Google Drive API" 로 묶어 두세요.
-// 이 키로는 "링크가 있는 모든 사용자"로 공유된 파일을 읽는 것만 할 수 있어요.
-const DRIVE_API_KEY = "";
-
 // 각 PC에서 띄울 송출 화면 주소 (관리 페이지의 "PC 설치"에 그대로 보여줍니다)
 const SIGNAGE_PAGE = "https://event.beommy.com/signage/";
 

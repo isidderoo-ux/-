@@ -369,7 +369,7 @@
     </div>
   </div>
 
-  <script src="common.js?v=7"></script>
+  <script src="common.js?v=8"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     let PIN = sessionStorage.getItem("sg.pin") || "";
@@ -541,7 +541,8 @@
         else body = thumbHtml(cur, true);
         const what = a.off ? "검은 화면" : split ? SG_LAYOUTS[lay].name + " · " + SG_LAYOUTS[lay].zones.map((r, i) => { const m = (zs[i] || [])[zIdx(i)]; return m ? sgEsc(m.name) : "-"; }).join(" / ") : items.length ? sgEsc(items[curIdx] ? items[curIdx].name : items[0].name) + (items.length > 1 ? ` <span style="color:#a1a1aa">(${curIdx + 1}/${items.length})</span>` : "") : "보낸 내용 없음";
         const last = seen ? (online ? "지금 연결됨" : "마지막 접속 " + ago(seen.t)) : "아직 한 번도 안 켜짐";
-        const err = online && seen && seen.err ? `<div class="line warn">⚠ <span>${sgEsc(seen.err)}</span></div>` : "";
+        const err = (online && seen && seen.dl ? `<div class="line">⬇ <span>${sgEsc(seen.dl)}</span></div>` : "") +
+          (online && seen && seen.err ? `<div class="line warn">⚠ <span>${sgEsc(seen.err)}</span></div>` : "");
         const res = seen && seen.w ? `${seen.w}×${seen.h}` : "";
         return `<div class="scr ${selected.has(s.id) ? "sel" : ""}" data-id="${s.id}">
           <div class="prev ${a.fit === "cover" ? "cover" : ""}">${monWrap(s, seen, body)}${pill}<span class="chk">✓</span>${!split && items.length > 1 ? `<span class="count">${items.length}개 반복</span>` : ""}</div>
@@ -859,7 +860,7 @@
       const u = $("lnUrl").value.trim();
       const g = sgGuessType(u);
       if (u && sgDriveId(u)) $("lnHint").textContent = "구글 드라이브 링크예요. 종류(이미지/영상)를 골라 주세요. 파일은 \"링크가 있는 모든 사용자\"로 공유돼 있어야 합니다." +
-        (DRIVE_API_KEY ? " 영상은 각 PC에 저장해 두고 틀어요." : " ※ 100MB 넘는 영상은 드라이브 API 키가 설정돼 있어야 재생돼요.");
+        " 영상은 각 PC가 처음 한 번 서버를 거쳐 받아 저장한 뒤 틀어요. (큰 영상은 몇 분 걸려요)";
       else if (u && g) $("lnHint").textContent = `${SG_TYPE_LABEL[g]}(으)로 추가됩니다.`;
       else $("lnHint").textContent = "드라이브 링크는 파일을 \"링크가 있는 모든 사용자\"로 공유해야 송출 화면에서 열립니다.";
     });

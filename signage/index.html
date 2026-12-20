@@ -70,7 +70,7 @@
     <div class="msg" id="pickMsg"></div>
   </div>
 
-  <script src="common.js?v=7"></script>
+  <script src="common.js?v=8"></script>
   <script>
     const POLL_MS = 5000;
     const $ = (id) => document.getElementById(id);
@@ -112,6 +112,8 @@
       $("idle").style.display = empty ? "flex" : "none";
       $("idleName").textContent = screenName || "";
       zones.forEach(render);
+      // 이 화면에서 틀 드라이브 영상은 미리 받아 두기
+      zones.forEach((z) => z.items.forEach((it) => { if (it.type === "video" && isRelay(it)) queueRelay(it); }));
     }
 
     function render(z) {
@@ -121,6 +123,15 @@
       if (!items.length) { swapIn(z, null); return; }
       if (z.idx >= items.length) z.idx = 0;
       const it = items[z.idx];
+      // 드라이브 영상은 PC에 다 받아 둔 뒤에 틀어요. 아직이면 받기를 걸어 두고, 틀 수 있는 다른 항목으로
+      if (it.type === "video" && isRelay(it) && !relayReady(it)) {
+        queueRelay(it);
+        const k = items.findIndex((x, j) => j !== z.idx && playableNow(x));
+        if (k >= 0) { z.idx = k; render(z); return; }
+        z.wait = vKey(it.url); // 받기가 끝나면 다시 그림 (그동안은 지금 화면 그대로)
+        return;
+      }
+      z.wait = "";
       const single = items.length === 1;
       const useSound = show.sound && z.main; // 소리는 첫 번째 칸만 (여러 칸 소리가 겹치지 않게)
       const layer = document.createElement("div");
@@ -150,13 +161,14 @@
         v.dataset.sound = useSound ? "1" : "";
         v.dataset.key = vKey(it.url);
         let shown = false;
-        let srcs = videoSources(it.url); // PC에 저장된 파일 → 드라이브 API → 원래 주소 순서로 시도
+        const relay = isRelay(it);
+        let srcs = relay ? [] : [it.url]; // PC에 저장된 파일이 있으면 그걸 먼저
         let si = 0;
         v.addEventListener("canplay", () => {
           if (!live() || shown) return;
           shown = true; ok(); swapIn(z, layer); tryPlay(v);
           if (z.timer) { clearTimeout(z.timer); z.timer = null; }
-          if (!v.dataset.blob) queueDownload(it.url, it.name); // 다음부터는 PC에 저장된 파일로
+          if (!v.dataset.blob && !relay) queueDownload(it.url, it.name); // 다음부터는 PC에 저장된 파일로 (다른 사이트가 허락할 때만)
         });
         // 한 개 반복 중에 PC 저장이 끝나면 loop 를 꺼서, 끝날 때 저장된 파일로 다시 시작
         v.addEventListener("ended", () => { if (!single) advance(); else if (live()) render(z); });
@@ -169,11 +181,12 @@
         cachedVideoUrl(it.url).then((blobUrl) => {
           if (!live()) { if (blobUrl) URL.revokeObjectURL(blobUrl); return; }
           if (blobUrl) { v.dataset.blob = blobUrl; srcs = [blobUrl].concat(srcs); }
+          if (!srcs.length) { forgetVideo(it.url).then(() => live() && render(z)); return; } // 저장된 게 지워졌으면 다시 받기
           v.src = srcs[0];
         });
         layer.appendChild(v);
         // 너무 오래 안 열리면(네트워크 문제) 다음으로
-        z.timer = setTimeout(() => { if (!shown) failed("영상 불러오기 시간 초과"); }, 45000);
+        z.timer = setTimeout(() => { if (!shown && live()) failed("영상 불러오기 시간 초과"); }, 45000);
       } else {
         const f = document.createElement("iframe");
         f.allow = "autoplay; fullscreen; encrypted-media";
@@ -237,19 +250,71 @@
     let dlNote = "";
     const dlQueue = [];
     let dlBusy = false;
+    let dlCur = "";       // 지금 받고 있는 영상 (같은 영상을 두 번 걸지 않게)
 
     /** 저장소 안의 이름: 드라이브 파일은 파일 ID로 (API 키가 바뀌어도 그대로 쓰게) */
     function vKey(url) {
       const did = sgDriveId(url);
       return did ? "https://sg-cache.local/drive/" + did : url;
     }
-    /** 인터넷에서 틀 주소들 (앞에서부터 시도) */
-    function videoSources(url) {
-      const did = sgDriveId(url);
-      const list = [];
-      if (did && DRIVE_API_KEY) list.push("https://www.googleapis.com/drive/v3/files/" + did + "?alt=media&supportsAllDrives=true&key=" + encodeURIComponent(DRIVE_API_KEY));
-      list.push(url);
-      return list;
+    // 드라이브 영상: 드라이브가 다른 사이트 안에서 바로 트는 걸 막아서(403), 서버(Apps Script)가 조각씩 받아 넘겨줌
+    const isRelay = (it) => !!sgDriveId(it.url) && !!it.id;
+    const relayReady = (it) => !!(vmeta[vKey(it.url)] || {}).done;
+    const playableNow = (it) => !(it.type === "video" && isRelay(it)) || relayReady(it);
+    const CHUNK = 6 * 1024 * 1024;
+    function queueRelay(it) {
+      if (!canCache()) return;
+      const key = vKey(it.url);
+      const m = vmeta[key];
+      if (m && (m.done || (m.fail && Date.now() - m.fail < 10 * 60 * 1000))) return; // 실패했으면 10분 쉬고 다시
+      if (dlCur === key || dlQueue.some((x) => x.key === key)) return;
+      dlQueue.push({ key, url: it.url, name: it.name, mid: it.id, relay: true });
+      runQueue();
+    }
+    async function getChunk(mid, start) {
+      for (let t = 0; t < 5; t++) {
+        try {
+          const r = await sgApi({ action: "chunk", screen: screenId, m: mid, start: start, len: CHUNK }, 120000);
+          if (r.ok) return r;
+          if (r.error === "nomedia" || r.error === "notdrive") throw Object.assign(new Error(r.error), { fatal: true });
+        } catch (e) { if (e.fatal) throw e; }
+        await new Promise((ok) => setTimeout(ok, 3000 * (t + 1)));
+      }
+      throw new Error("chunk");
+    }
+    async function b64ToBytes(b64) {
+      return new Uint8Array(await (await fetch("data:application/octet-stream;base64," + b64)).arrayBuffer());
+    }
+    async function downloadRelay(job) {
+      const c = await caches.open(VCACHE);
+      if (await c.match(job.key)) { vmeta[job.key] = { done: true, used: Date.now() }; saveMeta(); return; }
+      const first = await getChunk(job.mid, 0);
+      const total = first.total || first.size;
+      const n = Math.max(1, Math.ceil(total / CHUNK));
+      if (navigator.storage && navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        if (est.quota && est.quota - est.usage < total * 1.1) await pruneOld(true);
+      }
+      const pending = new Map();
+      const want = (i) => { if (i < n && !pending.has(i)) pending.set(i, i === 0 ? Promise.resolve(first) : getChunk(job.mid, i * CHUNK)); };
+      let i = 0, got = 0;
+      const stream = new ReadableStream({
+        async pull(ctl) {
+          if (i >= n) { ctl.close(); return; }
+          want(i); want(i + 1); // 두 조각씩 동시에
+          const r = await pending.get(i);
+          pending.delete(i);
+          const bytes = await b64ToBytes(r.data);
+          got += bytes.byteLength;
+          i++;
+          dlNote = "영상 받는 중 " + Math.floor((got / total) * 100) + "% · " + (job.name || "");
+          ctl.enqueue(bytes);
+        },
+      });
+      await c.put(job.key, new Response(stream, { headers: { "Content-Type": String(first.type || "video/mp4").split(";")[0] } }));
+      if (got !== total) { await c.delete(job.key); throw new Error("short"); }
+      vmeta[job.key] = { done: true, used: Date.now(), size: got };
+      saveMeta();
     }
     async function cachedVideoUrl(url) {
       if (!canCache()) return null;
@@ -272,7 +337,7 @@
       const key = vKey(url);
       const m = vmeta[key];
       if (m && (m.done || (m.fail && Date.now() - m.fail < 3600 * 1000))) return; // 저장됨 / 1시간 안에 실패했으면 쉬기
-      if (dlQueue.some((x) => x.key === key)) return;
+      if (dlCur === key || dlQueue.some((x) => x.key === key)) return;
       dlQueue.push({ url, key, name });
       runQueue();
     }
@@ -280,13 +345,17 @@
       if (dlBusy || !dlQueue.length) return;
       dlBusy = true;
       const job = dlQueue.shift();
+      dlCur = job.key;
       try {
-        await download(job);
+        await (job.relay ? downloadRelay(job) : download(job));
+        zones.forEach((z) => { if (z.wait === job.key) render(z); }); // 기다리던 칸은 바로 틀기
       } catch (e) {
         vmeta[job.key] = Object.assign(vmeta[job.key] || {}, { fail: Date.now(), done: false });
         saveMeta();
+        zones.forEach((z) => { if (z.wait === job.key) z.err = "영상 받기 실패(10분 뒤 다시): " + (job.name || ""); });
       }
       dlNote = "";
+      dlCur = "";
       dlBusy = false;
       runQueue();
     }
@@ -294,7 +363,7 @@
       const c = await caches.open(VCACHE);
       if (await c.match(job.key)) { vmeta[job.key] = { done: true, used: Date.now() }; saveMeta(); return; }
       let res = null;
-      for (const src of videoSources(job.url)) {
+      for (const src of [job.url]) {
         try {
           const r = await fetch(src, { mode: "cors" }); // 다른 사이트 파일은 CORS 를 허락해야만 저장 가능 (드라이브 API 는 허락함)
           const ct = r.headers.get("content-type") || "";
@@ -341,7 +410,7 @@
     async function poll() {
       if (!screenId) return;
       try {
-        const r = await sgApi({ action: "poll", screen: screenId, rev: curRev, playing: curRev, idx: zones[0] ? zones[0].idx : 0, idxs: zones.map((z) => z.idx), err: firstErr(),
+        const r = await sgApi({ action: "poll", screen: screenId, rev: curRev, playing: curRev, idx: zones[0] ? zones[0].idx : 0, idxs: zones.map((z) => z.idx), err: firstErr(), dl: dlNote,
           w: screen.width, h: screen.height }, 15000);
         if (!r.ok) {
           if (r.error === "noscreen") { showPick("이 화면이 관리 페이지에서 삭제됐어요. 다시 골라 주세요.", r.screens); return; }
