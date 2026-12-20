@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>사이니지 송출 화면</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
+      font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
+    body.hide-cursor, body.hide-cursor * { cursor: none !important; }
+    #stage { position: fixed; inset: 0; background: #000; }
+    .layer { position: absolute; inset: 0; opacity: 0; transition: opacity .6s ease; background: #000; }
+    .layer.on { opacity: 1; }
+    .layer img, .layer video, .layer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+    .layer img, .layer video { object-fit: contain; }
+    .fit-cover img, .fit-cover video { object-fit: cover; }
+
+    #idle { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column;
+      color: #3f3f46; font-size: clamp(18px, 2.4vw, 36px); text-align: center; }
+    #idle small { font-size: .55em; margin-top: .6em; color: #27272a; }
+
+    #ident { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 30;
+      background: rgba(255, 77, 46, .92); font-size: clamp(48px, 12vw, 220px); font-weight: 800; letter-spacing: -.02em; text-align: center; }
+
+    #bar { position: fixed; left: 0; right: 0; top: 0; z-index: 20; display: flex; gap: 10px; align-items: center;
+      padding: 12px 16px; background: linear-gradient(rgba(0,0,0,.85), rgba(0,0,0,0)); opacity: 0; transition: opacity .3s; pointer-events: none; }
+    #bar.show { opacity: 1; pointer-events: auto; }
+    #bar .nm { font-weight: 700; font-size: 18px; }
+    #bar .st { font-size: 13px; color: #a1a1aa; flex: 1; }
+    #bar .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; margin-right: 6px; vertical-align: 1px; }
+    #bar .dot.bad { background: #ef4444; }
+    #bar button { font: inherit; font-size: 13px; color: #fff; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25);
+      border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+
+    #mute { position: fixed; left: 16px; bottom: 16px; z-index: 20; display: none; font-size: 13px; color: #d4d4d8;
+      background: rgba(0,0,0,.6); border-radius: 8px; padding: 6px 10px; }
+
+    #pick { position: fixed; inset: 0; z-index: 40; display: none; overflow: auto; background: #0a0a0a; padding: 6vh 6vw; box-sizing: border-box; }
+    #pick h1 { margin: 0 0 6px; font-size: 30px; }
+    #pick p { margin: 0 0 24px; color: #a1a1aa; }
+    #pick .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+    #pick button.scr { font: inherit; font-size: 22px; font-weight: 700; color: #fff; background: #18181b; border: 2px solid #27272a;
+      border-radius: 14px; padding: 28px 16px; cursor: pointer; }
+    #pick button.scr:hover { border-color: #ff4d2e; background: #1f1f23; }
+    #pick .msg { color: #fca5a5; margin-top: 18px; white-space: pre-line; }
+  </style>
+</head>
+<body class="hide-cursor">
+  <div id="stage"></div>
+  <div id="idle"><div id="idleName"></div><small>대기 중 · 관리 페이지에서 송출하면 여기에 나옵니다</small></div>
+  <div id="ident"></div>
+  <div id="mute">🔇 소리를 켜려면 화면을 한 번 클릭하세요</div>
+
+  <div id="bar">
+    <span class="nm" id="barName">-</span>
+    <span class="st"><span class="dot" id="barDot"></span><span id="barSt">연결 중…</span></span>
+    <button id="btnFull">전체 화면</button>
+    <button id="btnPick">화면 바꾸기</button>
+  </div>
+
+  <div id="pick">
+    <h1>이 PC는 어느 화면인가요?</h1>
+    <p>한 번만 고르면 이 PC가 기억합니다. (관리 페이지의 "PC 설치"에 있는 주소로 열면 이 단계 없이 바로 시작해요)</p>
+    <div class="grid" id="pickGrid"></div>
+    <div class="msg" id="pickMsg"></div>
+  </div>
+
+  <script src="common.js?v=1"></script>
+  <script>
+    const POLL_MS = 5000;
+    const $ = (id) => document.getElementById(id);
+    const qs = new URLSearchParams(location.search);
+    const LOADED_AT = Date.now();
+
+    let screenId = qs.get("s") || localStorage.getItem("sg.screen") || "";
+    let screenName = localStorage.getItem("sg.name") || "";
+    let curRev = null;      // 지금 틀고 있는 송출 번호
+    let show = null;        // { items, fit, sound, off }
+    let idx = 0;            // 플레이리스트 몇 번째
+    let token = 0;          // 바뀐 뒤 늦게 끝난 이전 항목 무시용
+    let advTimer = null;
+    let lastErr = "";
+    let fails = 0;
+    let soundBlocked = false; // 브라우저가 소리 자동재생을 막은 적이 있으면 true (클릭하면 풀림)
+    let lastCmd = localStorage.getItem("sg.cmd");
+
+    // ---------------- 재생 ----------------
+    function clearAdv() { if (advTimer) { clearTimeout(advTimer); advTimer = null; } }
+
+    function apply(newShow, rev) {
+      curRev = rev;
+      show = newShow || { items: [] };
+      try { localStorage.setItem("sg.last", JSON.stringify({ screen: screenId, rev: rev, show: show })); } catch (e) {}
+      idx = 0;
+      $("stage").className = show.fit === "cover" ? "fit-cover" : "";
+      render();
+    }
+
+    function render() {
+      clearAdv();
+      const my = ++token;
+      const items = (show && !show.off && show.items) || [];
+      $("idle").style.display = show && !show.off && !items.length ? "flex" : "none";
+      $("idleName").textContent = screenName || "";
+      if (!items.length) { swapIn(null); return; }
+      if (idx >= items.length) idx = 0;
+      const it = items[idx];
+      const single = items.length === 1;
+      const layer = document.createElement("div");
+      layer.className = "layer";
+      const next = (delayMs) => {
+        if (single && !lastErr) return;
+        advTimer = setTimeout(() => { if (my === token) { idx = (idx + 1) % items.length; render(); } }, delayMs);
+      };
+      const failed = (msg) => {
+        if (my !== token) return;
+        lastErr = msg + ": " + (it.name || "");
+        swapIn(layer);
+        if (single) advTimer = setTimeout(() => { if (my === token) render(); }, 15000); // 한 개뿐이면 잠시 뒤 다시 시도
+        else next(3000);
+      };
+      const ok = () => { if (my === token) lastErr = ""; };
+
+      if (it.type === "image") {
+        const img = new Image();
+        img.onload = () => { if (my !== token) return; ok(); swapIn(layer); next((it.sec || 10) * 1000); };
+        img.onerror = () => failed("이미지를 열 수 없음");
+        img.src = it.url;
+        layer.appendChild(img);
+      } else if (it.type === "video") {
+        const v = document.createElement("video");
+        v.playsInline = true; v.preload = "auto"; v.loop = single;
+        v.muted = !show.sound || soundBlocked;
+        let shown = false;
+        v.addEventListener("canplay", () => {
+          if (my !== token || shown) return;
+          shown = true; ok(); swapIn(layer); tryPlay(v);
+        });
+        v.addEventListener("ended", () => { if (my === token && !single) { idx = (idx + 1) % items.length; render(); } });
+        v.addEventListener("error", () => failed("영상을 열 수 없음"));
+        v.src = it.url;
+        layer.appendChild(v);
+        // 너무 오래 안 열리면(네트워크 문제) 다음으로
+        advTimer = setTimeout(() => { if (!shown) failed("영상 불러오기 시간 초과"); }, 45000);
+      } else {
+        const f = document.createElement("iframe");
+        f.allow = "autoplay; fullscreen; encrypted-media";
+        f.referrerPolicy = "strict-origin-when-cross-origin";
+        if (it.type === "youtube") {
+          const y = sgYoutubeId(it.url);
+          const p = new URLSearchParams({ autoplay: "1", mute: show.sound ? "0" : "1", controls: "0", rel: "0",
+            modestbranding: "1", playsinline: "1", loop: single ? "1" : "0", playlist: y });
+          f.src = "https://www.youtube.com/embed/" + y + "?" + p;
+        } else {
+          f.src = it.url;
+        }
+        let shown = false;
+        const showIt = () => { if (shown || my !== token) return; shown = true; ok(); swapIn(layer); next((it.sec || 30) * 1000); };
+        f.onload = showIt;
+        setTimeout(showIt, 4000);
+        layer.appendChild(f);
+      }
+      $("stage").appendChild(layer);
+    }
+
+    function tryPlay(v) {
+      const p = v.play();
+      if (!p) return;
+      p.then(() => { if (!v.muted) $("mute").style.display = "none"; }).catch(() => {
+        // 소리 자동재생이 막힘 → 음소거로라도 재생하고 안내
+        if (!v.muted) {
+          v.muted = true;
+          soundBlocked = true;
+          $("mute").style.display = "block";
+          v.play().catch(() => {});
+        }
+      });
+    }
+
+    function swapIn(layer) {
+      const stage = $("stage");
+      const olds = Array.from(stage.children).filter((x) => x !== layer);
+      if (layer) requestAnimationFrame(() => requestAnimationFrame(() => layer.classList.add("on")));
+      olds.forEach((o) => {
+        o.classList.remove("on");
+        setTimeout(() => { o.querySelectorAll("video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); }); o.remove(); }, 700);
+      });
+    }
+
+    // 클릭 한 번 → 소리 허용
+    document.addEventListener("click", () => {
+      soundBlocked = false;
+      $("mute").style.display = "none";
+      if (show && show.sound) document.querySelectorAll("#stage video").forEach((v) => { v.muted = false; v.play().catch(() => {}); });
+    });
+
+    // ---------------- 서버와 연결 ----------------
+    async function poll() {
+      if (!screenId) return;
+      try {
+        const r = await sgApi({ action: "poll", screen: screenId, rev: curRev, playing: curRev, idx: idx, err: lastErr,
+          w: screen.width, h: screen.height }, 15000);
+        if (!r.ok) {
+          if (r.error === "noscreen") { showPick("이 화면이 관리 페이지에서 삭제됐어요. 다시 골라 주세요.", r.screens); return; }
+          throw new Error(r.error);
+        }
+        fails = 0;
+        if (r.name && r.name !== screenName) { screenName = r.name; localStorage.setItem("sg.name", screenName); document.title = screenName + " · 사이니지"; $("idleName").textContent = screenName; }
+        if (!r.same) apply(r.show, r.rev);
+        handleCmd(r.cmd);
+        setStatus(true);
+      } catch (e) {
+        fails++;
+        setStatus(false);
+      }
+      setTimeout(poll, fails > 3 ? POLL_MS * 2 : POLL_MS);
+      maybeDailyReload();
+    }
+
+    function handleCmd(cmd) {
+      const id = cmd && cmd.id ? String(cmd.id) : "0";
+      if (lastCmd === null) { lastCmd = id; localStorage.setItem("sg.cmd", id); return; } // 처음 켤 때 예전 명령은 무시
+      if (id === "0" || id === lastCmd) return;
+      lastCmd = id;
+      localStorage.setItem("sg.cmd", id);
+      if (cmd.type === "reload") location.reload();
+      if (cmd.type === "identify") {
+        $("ident").textContent = screenName || screenId;
+        $("ident").style.display = "flex";
+        setTimeout(() => ($("ident").style.display = "none"), 8000);
+      }
+    }
+
+    function setStatus(good) {
+      $("barDot").className = "dot" + (good ? "" : " bad");
+      $("barSt").textContent = good ? "연결됨" + (lastErr ? " · ⚠ " + lastErr : "") : "연결 안 됨 (마지막 화면을 계속 보여주는 중)";
+      $("barName").textContent = screenName || screenId;
+    }
+
+    // 하루 넘게 켜져 있으면 새벽에 한 번 새로 고침 (오래 켜 둘 때 느려지는 것 방지)
+    function maybeDailyReload() {
+      const h = new Date().getHours();
+      if (Date.now() - LOADED_AT > 20 * 3600 * 1000 && h >= 3 && h < 5 && fails === 0) location.reload();
+    }
+
+    // ---------------- 화면 고르기 ----------------
+    async function showPick(msg, list) {
+      $("pick").style.display = "block";
+      document.body.classList.remove("hide-cursor");
+      $("pickMsg").textContent = msg || "";
+      if (!SIGNAGE_URL) { $("pickMsg").textContent = "아직 서버 주소가 설정되지 않았어요.\nsignage/common.js 의 SIGNAGE_URL 을 넣어 주세요."; return; }
+      if (!list) {
+        $("pickGrid").innerHTML = "<div style='color:#71717a'>화면 목록을 불러오는 중…</div>";
+        try {
+          const r = await sgApi({ action: "screens" });
+          list = r.screens || [];
+        } catch (e) {
+          $("pickGrid").innerHTML = "";
+          $("pickMsg").textContent = "서버에 연결할 수 없어요. 인터넷 연결을 확인하고 새로 고침 해 주세요.";
+          setTimeout(() => showPick(msg), 10000);
+          return;
+        }
+      }
+      $("pickGrid").innerHTML = list.map((s) => `<button class="scr" data-id="${sgEsc(s.id)}" data-nm="${sgEsc(s.name)}">${sgEsc(s.name)}</button>`).join("");
+      $("pickGrid").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => choose(b.dataset.id, b.dataset.nm)));
+    }
+
+    function choose(id, name) {
+      localStorage.setItem("sg.screen", id);
+      localStorage.setItem("sg.name", name);
+      if (qs.get("s")) { location.href = location.pathname; return; }
+      screenId = id; screenName = name; curRev = null;
+      $("pick").style.display = "none";
+      document.body.classList.add("hide-cursor");
+      soundBlocked = false;
+      goFull();
+      poll();
+    }
+
+    function goFull() {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+    }
+
+    // ---------------- 마우스 움직이면 정보 막대 ----------------
+    let barTimer = null;
+    document.addEventListener("mousemove", () => {
+      if ($("pick").style.display === "block") return;
+      document.body.classList.remove("hide-cursor");
+      $("bar").classList.add("show");
+      clearTimeout(barTimer);
+      barTimer = setTimeout(() => { $("bar").classList.remove("show"); document.body.classList.add("hide-cursor"); }, 3000);
+    });
+    $("btnFull").addEventListener("click", (e) => { e.stopPropagation(); goFull(); });
+    $("btnPick").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (qs.get("s")) { alert("이 PC는 주소(?s=" + qs.get("s") + ")로 화면이 정해져 있어요. 바꾸려면 바로가기 주소를 고치세요."); return; }
+      localStorage.removeItem("sg.screen");
+      screenId = "";
+      showPick();
+    });
+
+    // 화면 꺼짐(절전) 막기
+    async function keepAwake() {
+      try { if ("wakeLock" in navigator && document.visibilityState === "visible") await navigator.wakeLock.request("screen"); } catch (e) {}
+    }
+    document.addEventListener("visibilitychange", keepAwake);
+
+    // ---------------- 시작 ----------------
+    (function start() {
+      keepAwake();
+      if (!screenId) { showPick(); return; }
+      // 인터넷이 아직 안 붙었어도 마지막으로 받은 화면부터 바로 틀기
+      try {
+        const last = JSON.parse(localStorage.getItem("sg.last") || "null");
+        if (last && last.screen === screenId && last.show) apply(last.show, last.rev);
+      } catch (e) {}
+      $("barName").textContent = screenName || screenId;
+      poll();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+// =====================================================================
+//  층별 PC 사이니지 — 공통 설정
+//  signage/apps-script-signage.gs 를 새 구글 시트에 배포한 뒤
+//  나오는 "웹 앱 URL"(…/exec)을 아래 SIGNAGE_URL 에 넣으세요.
+// =====================================================================
+const SIGNAGE_URL = "";
+
+// 각 PC에서 띄울 송출 화면 주소 (관리 페이지의 "PC 설치"에 그대로 보여줍니다)
+const SIGNAGE_PAGE = "https://event.beommy.com/signage/";
+
+async function sgApi(body, timeoutMs) {
+  if (!SIGNAGE_URL) throw new Error("nourl");
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs || 20000);
+  try {
+    const res = await fetch(SIGNAGE_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(body),
+      signal: ctl.signal,
+    });
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------- 링크 해석: 구글 드라이브 / 유튜브 / 일반 파일 ----------
+function sgDriveId(url) {
+  const m = String(url).match(/drive\.google\.com\/(?:file\/d\/|open\?(?:.*&)?id=|uc\?(?:.*&)?id=)([A-Za-z0-9_-]{10,})/) ||
+    String(url).match(/(?:drive\.usercontent\.google\.com\/download\?(?:.*&)?id=|lh3\.googleusercontent\.com\/d\/)([A-Za-z0-9_-]{10,})/);
+  return m ? m[1] : "";
+}
+function sgYoutubeId(url) {
+  const m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : "";
+}
+/** 링크만 보고 종류 추측. 드라이브 링크는 알 수 없어서 "" */
+function sgGuessType(url) {
+  if (sgYoutubeId(url)) return "youtube";
+  if (sgDriveId(url)) return "";
+  const path = String(url).split(/[?#]/)[0].toLowerCase();
+  if (/\.(jpe?g|png|gif|webp|avif|bmp|svg)$/.test(path)) return "image";
+  if (/\.(mp4|webm|m4v|mov|ogv)$/.test(path)) return "video";
+  return "web";
+}
+/** 공유 링크를 화면에서 바로 열 수 있는 주소로 바꿈 */
+function sgNormalizeUrl(url, type) {
+  url = String(url).trim();
+  const did = sgDriveId(url);
+  if (did && type === "image") return "https://lh3.googleusercontent.com/d/" + did;
+  if (did && type === "video") return "https://drive.usercontent.google.com/download?id=" + did + "&export=download&confirm=t";
+  const yid = sgYoutubeId(url);
+  if (yid && type === "youtube") return "https://www.youtube.com/watch?v=" + yid;
+  return url;
+}
+/** 미리보기 그림 주소 (없으면 "") */
+function sgThumbUrl(m) {
+  if (!m) return "";
+  if (m.type === "image") {
+    const did = sgDriveId(m.url);
+    return did ? "https://lh3.googleusercontent.com/d/" + did + "=w640" : m.url;
+  }
+  if (m.type === "youtube") {
+    const y = sgYoutubeId(m.url);
+    return y ? "https://i.ytimg.com/vi/" + y + "/hqdefault.jpg" : "";
+  }
+  if (m.type === "video") {
+    const did = sgDriveId(m.url);
+    return did ? "https://drive.google.com/thumbnail?id=" + did + "&sz=w640" : "";
+  }
+  return "";
+}
+const SG_TYPE_LABEL = { image: "이미지", video: "영상", web: "웹페이지", youtube: "유튜브" };
+
+function sgEsc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}

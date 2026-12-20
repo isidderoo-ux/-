@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>층별 PC 사이니지 · 관리</title>
+  <style>
+    :root { --bg: #f4f4f5; --card: #fff; --ink: #18181b; --sub: #71717a; --line: #e4e4e7; --acc: #ff4d2e; --acc2: #e63e20; --ok: #16a34a; --bad: #ef4444; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--ink);
+      font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; font-size: 15px; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .hidden { display: none !important; }
+
+    /* 로그인 */
+    #login { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    #login .box { background: var(--card); border-radius: 18px; padding: 32px 28px; width: 100%; max-width: 360px; box-shadow: 0 10px 40px rgba(0,0,0,.08); }
+    #login h1 { margin: 0 0 4px; font-size: 22px; }
+    #login p { margin: 0 0 20px; color: var(--sub); font-size: 14px; }
+    #login input { width: 100%; padding: 13px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 18px; letter-spacing: .2em; }
+    #login .err { color: var(--bad); font-size: 14px; min-height: 20px; margin-top: 8px; white-space: pre-line; }
+
+    /* 공통 */
+    .btn { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 10px; padding: 9px 14px; font-weight: 600; font-size: 14px; white-space: nowrap; }
+    .btn:hover { background: #fafafa; }
+    .btn.acc { background: var(--acc); border-color: var(--acc); color: #fff; }
+    .btn.acc:hover { background: var(--acc2); }
+    .btn.dark { background: #27272a; border-color: #3f3f46; color: #fff; }
+    .btn.dark:hover { background: #3f3f46; }
+    .btn.danger { color: var(--bad); }
+    .btn:disabled { opacity: .45; cursor: default; }
+    .btn.sm { padding: 6px 10px; font-size: 13px; border-radius: 8px; }
+    .full { width: 100%; padding: 13px; margin-top: 12px; font-size: 16px; }
+
+    header { position: sticky; top: 0; z-index: 10; background: #0a0a0a; color: #fff; display: flex; align-items: center; gap: 6px; padding: 10px 16px; flex-wrap: wrap; }
+    header .logo { font-weight: 800; font-size: 17px; margin-right: 14px; display: flex; align-items: center; gap: 8px; }
+    header .logo i { width: 22px; height: 16px; border-radius: 3px; background: var(--acc); display: inline-block; position: relative; }
+    header .logo i::after { content: ""; position: absolute; left: 7px; bottom: -5px; width: 8px; height: 3px; background: var(--acc); }
+    header nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+    header nav button { background: none; border: 0; color: #a1a1aa; padding: 8px 12px; border-radius: 8px; font-weight: 600; }
+    header nav button.on { background: var(--acc); color: #fff; }
+    header nav button:hover:not(.on) { color: #fff; background: #18181b; }
+    header .right { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #a1a1aa; }
+    header .right button { background: none; border: 0; color: #a1a1aa; }
+    header .right button:hover { color: #fff; }
+
+    main { max-width: 1280px; margin: 0 auto; padding: 20px 16px 80px; }
+    h2 { margin: 6px 0 14px; font-size: 24px; letter-spacing: -.01em; }
+    .note { color: var(--sub); font-size: 13px; }
+
+    /* 홈 요약 막대 */
+    .summary { background: #0a0a0a; color: #fff; border-radius: 16px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+    .summary .big { font-size: 30px; font-weight: 800; }
+    .summary .big small { font-size: 14px; font-weight: 600; color: #a1a1aa; margin-left: 2px; }
+    .summary .sel { color: #d4d4d8; font-size: 14px; flex: 1; min-width: 120px; }
+    .summary .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+    .scr { background: var(--card); border-radius: 16px; padding: 8px 8px 12px; border: 3px solid transparent; cursor: pointer; transition: border-color .15s; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+    .scr.sel { border-color: var(--acc); }
+    .prev { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; border: 3px solid #111; }
+    .prev img, .prev video { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .prev.cover img, .prev.cover video { object-fit: cover; }
+    .prev .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; color: #71717a; font-size: 14px; text-align: center; padding: 10px; gap: 4px; }
+    .prev .ph b { font-size: 28px; }
+    .pill { position: absolute; left: 8px; top: 8px; background: rgba(24,24,27,.85); color: #fff; font-size: 12px; font-weight: 700; padding: 4px 9px 4px 8px; border-radius: 999px; display: flex; align-items: center; gap: 5px; }
+    .pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+    .pill.off i { background: var(--bad); }
+    .pill.wait i { background: #f59e0b; }
+    .count { position: absolute; right: 8px; bottom: 8px; background: rgba(24,24,27,.85); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 999px; }
+    .chk { position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; border-radius: 50%; background: rgba(255,255,255,.85); border: 2px solid #d4d4d8; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 14px; font-weight: 900; }
+    .scr.sel .chk { background: var(--acc); border-color: var(--acc); }
+    .scr .nm { margin: 10px 4px 4px; font-size: 18px; font-weight: 800; display: flex; align-items: baseline; gap: 8px; }
+    .scr .nm small { font-size: 12px; font-weight: 500; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .scr .line { margin: 3px 4px 0; font-size: 13px; color: #52525b; display: flex; gap: 6px; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .scr .line.warn { color: #b45309; }
+    .scr .line span { overflow: hidden; text-overflow: ellipsis; }
+    .scr .quick { margin: 10px 4px 0; display: flex; gap: 6px; }
+
+    /* 미디어 */
+    .drop { border: 2px dashed #d4d4d8; border-radius: 16px; background: #fff; padding: 26px 16px; text-align: center; color: var(--sub); }
+    .drop.over { border-color: var(--acc); background: #fff7f5; }
+    .drop b { color: var(--ink); font-size: 16px; }
+    .panel { background: #fff; border-radius: 16px; padding: 16px; margin-top: 14px; }
+    .panel h3 { margin: 0 0 10px; font-size: 16px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .row input[type=text], .row input[type=url], .row select { padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: #fff; min-width: 0; }
+    .row .grow { flex: 1; min-width: 180px; }
+    .mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 14px; }
+    .mcard { background: #fff; border-radius: 12px; padding: 6px; position: relative; border: 3px solid transparent; }
+    .mcard .th { aspect-ratio: 16 / 9; background: #18181b; border-radius: 8px; overflow: hidden; position: relative; }
+    .mcard .th img, .mcard .th video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .mcard .th .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #a1a1aa; font-size: 28px; }
+    .mcard .tag { position: absolute; left: 6px; top: 6px; background: rgba(0,0,0,.7); color: #fff; font-size: 11px; padding: 2px 7px; border-radius: 999px; }
+    .mcard .mn { font-size: 13px; font-weight: 700; margin: 7px 3px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mcard .ma { display: flex; gap: 4px; margin: 6px 2px 2px; }
+    .mcard.pickable { cursor: pointer; }
+    .mcard.picked { border-color: var(--acc); }
+    .mcard .num { position: absolute; right: 10px; top: 10px; width: 26px; height: 26px; border-radius: 50%; background: var(--acc); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+
+    /* 화면 관리 */
+    .srow { display: flex; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    .srow input { padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; width: 200px; }
+    .srow code { flex: 1; min-width: 200px; font-size: 12px; color: var(--sub); background: #f4f4f5; padding: 7px 9px; border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* 송출 창 */
+    .modal { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.55); display: flex; align-items: flex-start; justify-content: center; padding: 3vh 12px; overflow: auto; }
+    .modal .box { background: var(--bg); border-radius: 18px; width: 100%; max-width: 1000px; padding: 18px; }
+    .modal .top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .modal .top h2 { margin: 0; flex: 1; font-size: 20px; }
+    .plist { display: flex; flex-direction: column; gap: 6px; }
+    .pitem { display: flex; align-items: center; gap: 8px; background: #fafafa; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+    .pitem .n { width: 22px; height: 22px; border-radius: 50%; background: var(--acc); color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex: none; }
+    .pitem .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+    .pitem input { width: 64px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 7px; text-align: right; }
+    .pitem button { border: 0; background: none; color: var(--sub); font-size: 16px; padding: 2px 6px; }
+    .opts { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; font-size: 14px; }
+    .opts label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+    .seg button { border: 0; background: #fff; padding: 7px 12px; font-size: 13px; font-weight: 600; color: var(--sub); }
+    .seg button.on { background: var(--ink); color: #fff; }
+
+    /* PC 설치 */
+    .guide { background: #fff; border-radius: 16px; padding: 18px 20px; margin-bottom: 14px; line-height: 1.7; }
+    .guide h3 { margin: 0 0 6px; }
+    .guide ol { margin: 6px 0; padding-left: 22px; }
+    .guide pre { background: #18181b; color: #e4e4e7; padding: 12px 14px; border-radius: 10px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; word-break: break-all; }
+    .guide kbd { background: #f4f4f5; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; font-size: 13px; }
+
+    #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #18181b; color: #fff; padding: 11px 18px; border-radius: 12px; font-size: 14px; z-index: 80; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; text-align: center; white-space: pre-line; }
+    #toast.show { opacity: 1; }
+    #busy { position: fixed; top: 0; left: 0; height: 3px; background: var(--acc); z-index: 90; width: 0; transition: width .4s; }
+    #busy.on { width: 70%; transition: width 8s cubic-bezier(.1,.7,.3,1); }
+  </style>
+</head>
+<body>
+  <div id="busy"></div>
+  <div id="toast"></div>
+
+  <!-- 로그인 -->
+  <section id="login">
+    <div class="box">
+      <h1>층별 PC 사이니지</h1>
+      <p>관리자 번호를 넣어 주세요.</p>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="관리자 번호" />
+      <button class="btn acc full" id="btnLogin">들어가기</button>
+      <div class="err" id="loginErr"></div>
+    </div>
+  </section>
+
+  <!-- 관리 화면 -->
+  <section id="app" class="hidden">
+    <header>
+      <div class="logo"><i></i>층별 PC 사이니지</div>
+      <nav>
+        <button data-tab="home" class="on">홈</button>
+        <button data-tab="media">미디어</button>
+        <button data-tab="screens">화면 관리</button>
+        <button data-tab="setup">PC 설치</button>
+      </nav>
+      <div class="right"><span id="updated"></span><button id="btnLogout">로그아웃</button></div>
+    </header>
+
+    <main>
+      <!-- 홈 -->
+      <div data-page="home">
+        <div class="summary">
+          <div class="big" id="sumOnline">0<small>/ 0대 켜짐</small></div>
+          <div class="sel" id="sumSel">화면 카드를 눌러 고르세요</div>
+          <div class="acts">
+            <button class="btn" id="btnAll">전체 선택</button>
+            <button class="btn dark" id="btnIdent" disabled title="고른 화면에 이름을 크게 띄워 어느 PC인지 확인">이름 표시</button>
+            <button class="btn dark" id="btnReload" disabled title="고른 화면의 페이지를 새로 고침">새로 고침</button>
+            <button class="btn dark" id="btnBlack" disabled>검은 화면</button>
+            <button class="btn acc" id="btnSend" disabled>송출하기</button>
+          </div>
+        </div>
+        <div class="grid" id="scrGrid"></div>
+      </div>
+
+      <!-- 미디어 -->
+      <div data-page="media" class="hidden">
+        <h2>미디어</h2>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="image/*,video/*" multiple class="hidden" />
+          <b>이미지·영상 파일을 여기로 끌어 놓거나 눌러서 고르세요</b><br />
+          <span class="note" id="dropNote">내 구글 드라이브 "사이니지 미디어" 폴더에 저장됩니다.</span>
+        </label>
+        <div class="panel">
+          <h3>링크로 추가 (큰 영상, 유튜브, 웹페이지)</h3>
+          <div class="row">
+            <input type="text" id="lnName" placeholder="이름 (예: 12월 행사 안내)" style="width:200px" />
+            <input type="url" id="lnUrl" class="grow" placeholder="주소 붙여넣기 — 구글 드라이브 공유 링크, 유튜브, 이미지·영상 주소, 웹페이지" />
+            <select id="lnType">
+              <option value="">종류 자동</option>
+              <option value="image">이미지</option>
+              <option value="video">영상</option>
+              <option value="youtube">유튜브</option>
+              <option value="web">웹페이지</option>
+            </select>
+            <button class="btn acc" id="btnAddLink">추가</button>
+          </div>
+          <div class="note" id="lnHint" style="margin-top:8px">드라이브 링크는 파일을 "링크가 있는 모든 사용자"로 공유해야 송출 화면에서 열립니다.</div>
+        </div>
+        <div class="mgrid" id="mediaGrid"></div>
+      </div>
+
+      <!-- 화면 관리 -->
+      <div data-page="screens" class="hidden">
+        <h2>화면 관리</h2>
+        <div class="panel">
+          <div class="note">화면(PC) 이름을 정하고 저장하세요. 오른쪽 주소가 그 PC에서 띄울 송출 화면 주소입니다.</div>
+          <div id="scrRows"></div>
+          <div class="row" style="margin-top:12px">
+            <button class="btn" id="btnAddScr">+ 화면 추가</button>
+            <span style="flex:1"></span>
+            <button class="btn acc" id="btnSaveScr">저장</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- PC 설치 -->
+      <div data-page="setup" class="hidden">
+        <h2>PC 설치 방법</h2>
+        <div class="guide">
+          <h3>1. 가장 간단하게</h3>
+          각 PC에서 크롬으로 <b id="pageUrl"></b> 을 열고, 그 PC의 화면 이름을 한 번 누르면 끝입니다.
+          (PC가 기억하고, 바로 전체 화면으로 바뀝니다. 마우스를 움직이면 위쪽에 상태 막대가 나와요)
+        </div>
+        <div class="guide">
+          <h3>2. 켜지면 자동으로 전체 화면 (Windows · 추천)</h3>
+          <ol>
+            <li>바탕화면에서 마우스 오른쪽 → <b>새로 만들기 › 바로 가기</b></li>
+            <li>"항목 위치"에 아래 내용을 그대로 붙여넣습니다. (화면마다 주소 끝의 <code>?s=</code> 가 다릅니다)</li>
+          </ol>
+          <select id="winScr" style="padding:7px 10px;border-radius:8px;border:1px solid #e4e4e7;margin:4px 0 8px"></select>
+          <button class="btn sm" id="btnCopyWin">복사</button>
+          <pre id="winCmd"></pre>
+          <ol start="3">
+            <li>만든 바로 가기를 <kbd>Win</kbd>+<kbd>R</kbd> → <code>shell:startup</code> 으로 열리는 <b>시작프로그램</b> 폴더에 넣습니다.</li>
+            <li>PC를 다시 켜면 자동으로 전체 화면 송출이 시작됩니다. 끝낼 때는 <kbd>Alt</kbd>+<kbd>F4</kbd>.</li>
+          </ol>
+          <div class="note">· <code>--autoplay-policy</code> 덕분에 영상 소리도 자동으로 납니다.<br />· <code>--user-data-dir</code> 덕분에 평소 쓰던 크롬이 켜져 있어도 따로 열립니다.</div>
+        </div>
+        <div class="guide">
+          <h3>3. Mac (iMac 등)</h3>
+          터미널에 아래를 붙여넣으면 전체 화면으로 열립니다. 끝낼 때는 <kbd>⌘</kbd>+<kbd>Q</kbd>.
+          <pre id="macCmd"></pre>
+          켜질 때 자동 실행: <b>시스템 설정 › 일반 › 로그인 항목</b>에 크롬을 추가하고, 크롬 설정 › 시작 그룹에서 "특정 페이지 열기"로 위 주소를 넣으세요.
+        </div>
+        <div class="guide">
+          <h3>4. 꼭 해 둘 것</h3>
+          <ol>
+            <li><b>절전·화면 보호기 끄기</b> — Windows: 설정 › 시스템 › 전원 › 화면 끄기 "안 함". Mac: 시스템 설정 › 잠금 화면.</li>
+            <li><b>Windows 업데이트 자동 재시작</b> — 사용 시간을 행사 시간으로 맞춰 두세요.</li>
+            <li>송출 화면은 마지막으로 받은 내용을 기억해서, 인터넷이 잠깐 끊겨도 계속 보여줍니다.</li>
+            <li>어느 PC가 어느 화면인지 헷갈리면 홈에서 화면을 고르고 <b>이름 표시</b>를 누르세요. 그 PC에 이름이 크게 뜹니다.</li>
+          </ol>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- 송출 창 -->
+  <div class="modal hidden" id="sendModal">
+    <div class="box">
+      <div class="top">
+        <h2 id="sendTitle">송출하기</h2>
+        <button class="btn" id="btnSendClose">닫기</button>
+      </div>
+      <div class="panel" style="margin-top:6px">
+        <h3>틀 순서 <span class="note">— 아래 미디어를 누르면 순서대로 추가돼요. 하나만 고르면 계속 반복합니다.</span></h3>
+        <div class="plist" id="plist"></div>
+        <div class="opts">
+          <span>화면 맞춤 <span class="seg" id="segFit"><button data-v="contain" class="on">비율 유지</button><button data-v="cover">꽉 채우기</button></span></span>
+          <label><input type="checkbox" id="optSound" /> 영상 소리 켜기</label>
+        </div>
+        <button class="btn acc full" id="btnDoSend">송출</button>
+      </div>
+      <div class="mgrid" id="pickGrid"></div>
+      <div class="note" id="pickEmpty" style="margin-top:14px"></div>
+    </div>
+  </div>
+
+  <script src="common.js?v=1"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let PIN = sessionStorage.getItem("sg.pin") || "";
+    let S = null;             // 서버 상태
+    let skew = 0;             // 서버 시각 - 내 시각
+    let selected = new Set(JSON.parse(sessionStorage.getItem("sg.sel") || "[]"));
+    let tab = "home";
+    let refreshTimer = null;
+    let scrDraft = null;      // 화면 관리 편집 중인 목록
+
+    // ---------------- 공통 ----------------
+    function toast(msg, ms) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(t._h);
+      t._h = setTimeout(() => t.classList.remove("show"), ms || 2500);
+    }
+    let busyN = 0;
+    function busy(on) {
+      busyN += on ? 1 : -1;
+      $("busy").classList.toggle("on", busyN > 0);
+      if (busyN <= 0) { $("busy").style.width = "100%"; setTimeout(() => ($("busy").style.width = ""), 300); }
+    }
+    const ERR = { pin: "관리자 번호가 틀렸어요.", locked: "번호를 여러 번 틀려서 10분간 잠겼어요.", busy: "서버가 바빠요. 잠시 뒤 다시 해 주세요.",
+      type: "이 종류는 쓸 수 없어요.", url: "https:// 로 시작하는 주소를 넣어 주세요.", big: "파일이 너무 커요.", full: "미디어가 너무 많아요. 안 쓰는 것을 지워 주세요.",
+      noscreen: "화면을 골라 주세요.", nourl: "서버 주소(SIGNAGE_URL)가 아직 설정되지 않았어요.\nsignage/common.js 를 확인하세요." };
+    async function call(body, opts) {
+      opts = opts || {};
+      if (!opts.quiet) busy(true);
+      try {
+        const r = await sgApi(Object.assign({ pin: PIN }, body), opts.timeout);
+        if (!r.ok) {
+          if (r.error === "pin" || r.error === "locked") { logout(ERR[r.error]); }
+          throw new Error(ERR[r.error] || r.error || "오류");
+        }
+        if (r.screens && r.media) setState(r);
+        return r;
+      } catch (e) {
+        const msg = e.name === "AbortError" ? "응답이 없어요. 인터넷 연결을 확인하세요." : (ERR[e.message] || e.message);
+        if (!opts.quiet) toast(msg, 4000);
+        throw e;
+      } finally {
+        if (!opts.quiet) busy(false);
+      }
+    }
+    const now = () => Date.now() + skew;
+    function ago(t) {
+      const s = Math.max(0, Math.round((now() - t) / 1000));
+      if (s < 60) return "방금";
+      if (s < 3600) return Math.floor(s / 60) + "분 전";
+      if (s < 86400) return Math.floor(s / 3600) + "시간 전";
+      return Math.floor(s / 86400) + "일 전";
+    }
+    const isOnline = (id) => { const v = S && S.seen[id]; return !!(v && !v.old && now() - v.t < 25000); };
+    const mediaById = (id) => S.media.find((m) => m.id === id);
+
+    // ---------------- 로그인 ----------------
+    async function login(pin) {
+      $("loginErr").textContent = "";
+      if (!SIGNAGE_URL) { $("loginErr").textContent = ERR.nourl; return; }
+      PIN = pin;
+      try {
+        await call({ action: "state" });
+        sessionStorage.setItem("sg.pin", PIN);
+        $("login").classList.add("hidden");
+        $("app").classList.remove("hidden");
+        startRefresh();
+      } catch (e) {
+        PIN = "";
+        $("loginErr").textContent = ERR[e.message] || e.message;
+      }
+    }
+    function logout(msg) {
+      PIN = "";
+      sessionStorage.removeItem("sg.pin");
+      clearInterval(refreshTimer);
+      $("app").classList.add("hidden");
+      $("login").classList.remove("hidden");
+      $("loginErr").textContent = msg || "";
+      $("pin").value = "";
+    }
+    $("btnLogin").addEventListener("click", () => login($("pin").value.trim()));
+    $("pin").addEventListener("keydown", (e) => { if (e.key === "Enter") login($("pin").value.trim()); });
+    $("btnLogout").addEventListener("click", () => logout());
+
+    function startRefresh() {
+      clearInterval(refreshTimer);
+      refreshTimer = setInterval(() => {
+        if (document.visibilityState !== "visible" || !$("sendModal").classList.contains("hidden")) return;
+        call({ action: "state" }, { quiet: true }).catch(() => {});
+      }, 6000);
+    }
+
+    function setState(r) {
+      S = r;
+      skew = r.now ? r.now - Date.now() : 0;
+      const ids = new Set(S.screens.map((s) => s.id));
+      selected = new Set([...selected].filter((id) => ids.has(id)));
+      $("updated").textContent = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + " 갱신";
+      renderHome();
+      if (tab === "media") renderMedia();
+      if (tab === "screens" && !scrDraft) renderScreens();
+      if (tab === "setup") renderSetup();
+    }
+
+    // ---------------- 탭 ----------------
+    document.querySelectorAll("header nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+    function showTab(t) {
+      tab = t;
+      document.querySelectorAll("header nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+      document.querySelectorAll("[data-page]").forEach((p) => p.classList.toggle("hidden", p.dataset.page !== t));
+      if (t === "media") renderMedia();
+      if (t === "screens") { scrDraft = null; renderScreens(); }
+      if (t === "setup") renderSetup();
+    }
+
+    // ---------------- 미리보기 그림 ----------------
+    function thumbHtml(m, big) {
+      if (!m) return "";
+      const u = sgThumbUrl(m);
+      if (u) return `<img src="${sgEsc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'${m.type === "video" ? "🎬" : "🖼"}'}))" />`;
+      if (m.type === "video") return `<video src="${sgEsc(m.url)}#t=1" muted preload="metadata" playsinline></video>`;
+      return `<div class="ph">${big ? "<b>🌐</b>" + sgEsc(m.url.replace(/^https:\/\//, "").slice(0, 60)) : "🌐"}</div>`;
+    }
+
+    // ---------------- 홈 ----------------
+    function renderHome() {
+      if (!S) return;
+      const on = S.screens.filter((s) => isOnline(s.id)).length;
+      $("sumOnline").innerHTML = `${on}<small>/ ${S.screens.length}대 켜짐</small>`;
+      const n = selected.size;
+      $("sumSel").textContent = n ? `${n}대 선택됨` : "화면 카드를 눌러 고르세요";
+      ["btnSend", "btnBlack", "btnReload", "btnIdent"].forEach((id) => ($(id).disabled = !n));
+      $("btnAll").textContent = n === S.screens.length ? "선택 해제" : "전체 선택";
+      sessionStorage.setItem("sg.sel", JSON.stringify([...selected]));
+
+      $("scrGrid").innerHTML = S.screens.map((s) => {
+        const a = S.assign[s.id] || {};
+        const seen = S.seen[s.id];
+        const online = isOnline(s.id);
+        const items = (a.items || []).map((it) => mediaById(it.m)).filter(Boolean);
+        const applied = !a.rev || (seen && seen.rev === a.rev);
+        const curIdx = applied && seen && seen.idx < items.length ? seen.idx : 0;
+        const cur = items[curIdx];
+        let pill = online ? (applied ? `<span class="pill"><i></i>온라인</span>` : `<span class="pill wait"><i></i>바꾸는 중</span>`) : `<span class="pill off"><i></i>오프라인</span>`;
+        let body;
+        if (a.off) body = `<div class="ph"><b>⬛</b>검은 화면</div>`;
+        else if (!cur) body = `<div class="ph"><b>📺</b>대기 중</div>`;
+        else body = thumbHtml(cur, true);
+        const what = a.off ? "검은 화면" : items.length ? sgEsc(items[curIdx] ? items[curIdx].name : items[0].name) + (items.length > 1 ? ` <span style="color:#a1a1aa">(${curIdx + 1}/${items.length})</span>` : "") : "보낸 내용 없음";
+        const last = seen ? (online ? "지금 연결됨" : "마지막 접속 " + ago(seen.t)) : "아직 한 번도 안 켜짐";
+        const err = online && seen && seen.err ? `<div class="line warn">⚠ <span>${sgEsc(seen.err)}</span></div>` : "";
+        const res = seen && seen.w ? `${seen.w}×${seen.h}` : "";
+        return `<div class="scr ${selected.has(s.id) ? "sel" : ""}" data-id="${s.id}">
+          <div class="prev ${a.fit === "cover" ? "cover" : ""}">${body}${pill}<span class="chk">✓</span>${items.length > 1 ? `<span class="count">${items.length}개 반복</span>` : ""}</div>
+          <div class="nm">${sgEsc(s.name)} <small>${res}</small></div>
+          <div class="line">▶ <span>${what}</span>${a.sound && !a.off ? " 🔊" : ""}</div>
+          <div class="line">🕘 <span>${last}</span></div>
+          ${err}
+        </div>`;
+      }).join("") || `<div class="note">화면이 없어요. "화면 관리"에서 추가하세요.</div>`;
+      $("scrGrid").querySelectorAll(".scr").forEach((el) => el.addEventListener("click", () => {
+        const id = el.dataset.id;
+        selected.has(id) ? selected.delete(id) : selected.add(id);
+        renderHome();
+      }));
+    }
+    $("btnAll").addEventListener("click", () => {
+      if (selected.size === S.screens.length) selected.clear();
+      else S.screens.forEach((s) => selected.add(s.id));
+      renderHome();
+    });
+    $("btnBlack").addEventListener("click", async () => {
+      if (!confirm(`고른 ${selected.size}대를 검은 화면으로 바꿀까요?`)) return;
+      await call({ action: "send", screens: [...selected], off: true, items: [] });
+      toast("검은 화면으로 바꿨어요");
+    });
+    $("btnReload").addEventListener("click", async () => {
+      await call({ action: "command", type: "reload", screens: [...selected] });
+      toast("몇 초 안에 새로 고침 됩니다");
+    });
+    $("btnIdent").addEventListener("click", async () => {
+      await call({ action: "command", type: "identify", screens: [...selected] });
+      toast("몇 초 안에 각 화면에 이름이 크게 뜹니다 (8초)");
+    });
+
+    // ---------------- 송출 창 ----------------
+    let plist = [];   // [{m, sec}]
+    let fit = "contain";
+    $("btnSend").addEventListener("click", openSend);
+    function openSend() {
+      const ids = [...selected];
+      const names = ids.map((id) => (S.screens.find((s) => s.id === id) || {}).name).filter(Boolean);
+      $("sendTitle").textContent = (names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} 외 ${names.length - 2}대`) + "에 송출";
+      // 화면 하나만 골랐으면 지금 틀고 있는 내용을 불러와 고치기 쉽게
+      const a = ids.length === 1 ? S.assign[ids[0]] : null;
+      plist = a && !a.off ? (a.items || []).filter((it) => mediaById(it.m)).map((it) => ({ m: it.m, sec: it.sec })) : [];
+      fit = a && a.fit === "cover" ? "cover" : "contain";
+      $("optSound").checked = !!(a && a.sound);
+      $("sendModal").classList.remove("hidden");
+      document.body.style.overflow = "hidden";
+      renderSend();
+    }
+    function closeSend() { $("sendModal").classList.add("hidden"); document.body.style.overflow = ""; }
+    $("btnSendClose").addEventListener("click", closeSend);
+    $("sendModal").addEventListener("click", (e) => { if (e.target === $("sendModal")) closeSend(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSend(); });
+    $("segFit").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { fit = b.dataset.v; renderSend(); }));
+
+    const defSec = (m) => (m.type === "image" ? 10 : m.type === "video" ? 0 : 30);
+    function renderSend() {
+      $("segFit").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === fit));
+      $("plist").innerHTML = plist.length ? plist.map((it, i) => {
+        const m = mediaById(it.m);
+        const secBox = m.type === "video" ? `<span class="note">끝까지</span>` : plist.length > 1 ? `<input type="number" min="1" max="86400" value="${it.sec || defSec(m)}" data-i="${i}" />초` : `<span class="note">계속</span>`;
+        return `<div class="pitem"><span class="n">${i + 1}</span><span class="t">${sgEsc(m.name)} <span class="note">${SG_TYPE_LABEL[m.type]}</span></span>${secBox}
+          <button data-up="${i}" title="위로">▲</button><button data-dn="${i}" title="아래로">▼</button><button data-rm="${i}" title="빼기">✕</button></div>`;
+      }).join("") : `<div class="note">아직 고른 미디어가 없어요. 아래에서 눌러 주세요.</div>`;
+      $("plist").querySelectorAll("input").forEach((inp) => inp.addEventListener("change", () => { plist[inp.dataset.i].sec = Math.max(1, Number(inp.value) || 10); }));
+      $("plist").querySelectorAll("[data-up]").forEach((b) => b.addEventListener("click", () => { const i = +b.dataset.up; if (i > 0) { [plist[i - 1], plist[i]] = [plist[i], plist[i - 1]]; renderSend(); } }));
+      $("plist").querySelectorAll("[data-dn]").forEach((b) => b.addEventListener("click", () => { const i = +b.dataset.dn; if (i < plist.length - 1) { [plist[i + 1], plist[i]] = [plist[i], plist[i + 1]]; renderSend(); } }));
+      $("plist").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { plist.splice(+b.dataset.rm, 1); renderSend(); }));
+      $("btnDoSend").disabled = !plist.length;
+      $("btnDoSend").textContent = `${selected.size}대에 송출`;
+
+      $("pickGrid").innerHTML = S.media.map((m) => {
+        const nums = plist.map((it, i) => (it.m === m.id ? i + 1 : 0)).filter(Boolean);
+        return `<div class="mcard pickable ${nums.length ? "picked" : ""}" data-id="${m.id}">
+          <div class="th">${thumbHtml(m)}<span class="tag">${SG_TYPE_LABEL[m.type]}</span></div>
+          ${nums.length ? `<span class="num">${nums[0]}</span>` : ""}
+          <div class="mn">${sgEsc(m.name)}</div></div>`;
+      }).join("");
+      $("pickEmpty").innerHTML = S.media.length ? "" : `미디어가 없어요. 창을 닫고 <b>미디어</b> 탭에서 먼저 올려 주세요.`;
+      $("pickGrid").querySelectorAll(".mcard").forEach((el) => el.addEventListener("click", () => {
+        const m = mediaById(el.dataset.id);
+        plist.push({ m: m.id, sec: defSec(m) });
+        renderSend();
+      }));
+    }
+    $("btnDoSend").addEventListener("click", async () => {
+      const items = plist.map((it) => ({ m: it.m, sec: it.sec || defSec(mediaById(it.m)) }));
+      $("btnDoSend").disabled = true;
+      try {
+        await call({ action: "send", screens: [...selected], items, fit, sound: $("optSound").checked });
+        closeSend();
+        toast("송출했어요. 5초 안에 화면이 바뀝니다");
+      } catch (e) {
+        $("btnDoSend").disabled = false;
+      }
+    });
+
+    // ---------------- 미디어 ----------------
+    function usedBy(id) {
+      return S.screens.filter((s) => ((S.assign[s.id] || {}).items || []).some((it) => it.m === id)).map((s) => s.name);
+    }
+    function renderMedia() {
+      if (!S) return;
+      $("dropNote").textContent = `내 구글 드라이브 "사이니지 미디어" 폴더에 저장됩니다. (한 파일 ${S.maxUploadMb || 30}MB까지 — 더 큰 영상은 드라이브에 직접 올리고 아래 "링크로 추가")`;
+      $("mediaGrid").innerHTML = S.media.map((m) => {
+        const used = usedBy(m.id);
+        return `<div class="mcard" data-id="${m.id}">
+          <div class="th">${thumbHtml(m)}<span class="tag">${SG_TYPE_LABEL[m.type]}</span></div>
+          <div class="mn" title="${sgEsc(m.name)}">${sgEsc(m.name)}</div>
+          <div class="note" style="margin:0 3px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${used.length ? "▶ " + sgEsc(used.join(", ")) : "&nbsp;"}</div>
+          <div class="ma">
+            <button class="btn sm" data-act="ren">이름</button>
+            <a class="btn sm" href="${sgEsc(m.url)}" target="_blank" rel="noopener" style="text-decoration:none">열기</a>
+            <button class="btn sm danger" data-act="del">삭제</button>
+          </div></div>`;
+      }).join("") || `<div class="note">아직 미디어가 없어요.</div>`;
+      $("mediaGrid").querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", async () => {
+        const id = b.closest(".mcard").dataset.id;
+        const m = mediaById(id);
+        if (b.dataset.act === "ren") {
+          const name = prompt("새 이름", m.name);
+          if (name && name.trim() && name.trim() !== m.name) await call({ action: "updateMedia", id, name: name.trim() });
+        } else {
+          const used = usedBy(id);
+          const msg = `"${m.name}" 을(를) 지울까요?` + (used.length ? `\n\n지금 ${used.join(", ")} 에서 틀고 있어요. 그 화면에서도 빠집니다.` : "") + (m.drive ? "\n(드라이브 파일은 휴지통으로 갑니다)" : "");
+          if (confirm(msg)) { await call({ action: "deleteMedia", id }); toast("지웠어요"); }
+        }
+      }));
+    }
+
+    // 파일 올리기
+    const drop = $("drop");
+    ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", (e) => uploadFiles([...e.dataTransfer.files]));
+    $("file").addEventListener("change", () => { uploadFiles([...$("file").files]); $("file").value = ""; });
+
+    function readB64(file) {
+      return new Promise((ok, no) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ""));
+        r.onerror = () => no(r.error);
+        r.readAsDataURL(file);
+      });
+    }
+    async function uploadFiles(files) {
+      const max = (S.maxUploadMb || 30) * 1024 * 1024;
+      files = files.filter((f) => /^(image|video)\//.test(f.type));
+      if (!files.length) { toast("이미지나 영상 파일만 올릴 수 있어요"); return; }
+      let done = 0;
+      for (const f of files) {
+        if (f.size > max) { toast(`"${f.name}" 은(는) ${Math.round(f.size / 1048576)}MB라 너무 커요.\n드라이브에 직접 올린 뒤 "링크로 추가"를 쓰세요.`, 6000); continue; }
+        toast(`올리는 중… ${f.name} (${done + 1}/${files.length})`, 600000);
+        try {
+          const data = await readB64(f);
+          await call({ action: "upload", name: f.name, mime: f.type, data }, { timeout: 300000 });
+          done++;
+        } catch (e) { return; }
+      }
+      if (done) toast(`${done}개 올렸어요`);
+    }
+
+    // 링크 추가
+    $("lnUrl").addEventListener("input", () => {
+      const u = $("lnUrl").value.trim();
+      const g = sgGuessType(u);
+      if (u && sgDriveId(u)) $("lnHint").textContent = "구글 드라이브 링크예요. 종류(이미지/영상)를 골라 주세요. 파일은 \"링크가 있는 모든 사용자\"로 공유돼 있어야 합니다.";
+      else if (u && g) $("lnHint").textContent = `${SG_TYPE_LABEL[g]}(으)로 추가됩니다.`;
+      else $("lnHint").textContent = "드라이브 링크는 파일을 \"링크가 있는 모든 사용자\"로 공유해야 송출 화면에서 열립니다.";
+    });
+    $("btnAddLink").addEventListener("click", async () => {
+      const raw = $("lnUrl").value.trim();
+      if (!/^https:\/\//.test(raw)) { toast(ERR.url); return; }
+      const type = $("lnType").value || sgGuessType(raw);
+      if (!type) { toast("드라이브 링크는 종류(이미지/영상)를 골라 주세요"); $("lnType").focus(); return; }
+      const url = sgNormalizeUrl(raw, type);
+      const name = $("lnName").value.trim() || (type === "youtube" ? "유튜브 " + sgYoutubeId(raw) : decodeURIComponent(raw.split(/[?#]/)[0].split("/").pop() || "링크").slice(0, 40));
+      await call({ action: "addMedia", name, type, url });
+      $("lnUrl").value = ""; $("lnName").value = ""; $("lnType").value = "";
+      toast("추가했어요");
+    });
+
+    // ---------------- 화면 관리 ----------------
+    function renderScreens() {
+      if (!S) return;
+      if (!scrDraft) scrDraft = S.screens.map((s) => ({ ...s }));
+      $("scrRows").innerHTML = scrDraft.map((s, i) => `<div class="srow">
+          <input type="text" value="${sgEsc(s.name)}" data-i="${i}" maxlength="30" placeholder="예: 3층 로비" />
+          <code>${s.id ? sgEsc(SIGNAGE_PAGE + "?s=" + s.id) : "저장하면 주소가 만들어져요"}</code>
+          ${s.id ? `<button class="btn sm" data-copy="${sgEsc(SIGNAGE_PAGE + "?s=" + s.id)}">주소 복사</button>` : ""}
+          <button class="btn sm danger" data-del="${i}">삭제</button>
+        </div>`).join("");
+      $("scrRows").querySelectorAll("input").forEach((inp) => inp.addEventListener("input", () => (scrDraft[inp.dataset.i].name = inp.value)));
+      $("scrRows").querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { scrDraft.splice(+b.dataset.del, 1); renderScreens(); }));
+      $("scrRows").querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => copy(b.dataset.copy)));
+    }
+    $("btnAddScr").addEventListener("click", () => { scrDraft.push({ id: "", name: `${scrDraft.length + 1}번 화면` }); renderScreens(); });
+    $("btnSaveScr").addEventListener("click", async () => {
+      const list = scrDraft.map((s) => ({ id: s.id, name: s.name.trim() })).filter((s) => s.name);
+      if (!list.length) { toast("화면이 하나는 있어야 해요"); return; }
+      const removed = S.screens.filter((s) => !list.some((x) => x.id === s.id));
+      if (removed.length && !confirm(`${removed.map((s) => s.name).join(", ")} 을(를) 지울까요? 그 PC는 화면을 다시 골라야 해요.`)) return;
+      await call({ action: "saveScreens", list });
+      scrDraft = null;
+      renderScreens();
+      toast("저장했어요");
+    });
+
+    function copy(text) {
+      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast("복사했어요"), () => prompt("복사하세요", text));
+    }
+
+    // ---------------- PC 설치 ----------------
+    function renderSetup() {
+      if (!S) return;
+      $("pageUrl").textContent = SIGNAGE_PAGE;
+      const sel = $("winScr");
+      const keep = sel.value;
+      sel.innerHTML = S.screens.map((s) => `<option value="${s.id}">${sgEsc(s.name)}</option>`).join("");
+      if (keep && S.screens.some((s) => s.id === keep)) sel.value = keep;
+      updateCmds();
+    }
+    function updateCmds() {
+      const id = $("winScr").value || (S.screens[0] || {}).id || "";
+      const url = SIGNAGE_PAGE + "?s=" + id;
+      $("winCmd").textContent = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --kiosk --autoplay-policy=no-user-gesture-required --no-first-run --disable-session-crashed-bubble --user-data-dir=C:\\signage-chrome "${url}"`;
+      $("macCmd").textContent = `open -na "Google Chrome" --args --kiosk --autoplay-policy=no-user-gesture-required --no-first-run --user-data-dir="$HOME/signage-chrome" "${url}"`;
+    }
+    $("winScr").addEventListener("change", updateCmds);
+    $("btnCopyWin").addEventListener("click", () => copy($("winCmd").textContent));
+
+    // ---------------- 시작 ----------------
+    if (!SIGNAGE_URL) $("loginErr").textContent = ERR.nourl;
+    if (PIN) login(PIN);
+  </script>
+</body>
+</html>
