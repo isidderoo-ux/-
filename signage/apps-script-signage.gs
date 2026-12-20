@@ -21,6 +21,9 @@
  *    "링크가 있는 모든 사용자 보기" 로 저장됩니다. (송출 화면이 로그인 없이 열 수 있도록)
  *
  * ※ 코드를 고친 뒤에는 [배포] > [배포 관리] > 수정(연필) > 버전 "새 버전" 으로 다시 배포해야 반영됩니다.
+ *    ("새 배포"를 만들면 주소가 바뀌니 꼭 "배포 관리"에서 수정하세요)
+ * ※ 드라이브 영상 중계(외부 주소 읽기) 권한이 추가됐어요. 새 코드를 붙여넣은 뒤 "setup" 을 한 번 [실행]해서
+ *    권한을 다시 승인해 주세요.
  */
 
 const ADMIN_PIN = "0000"; // ★ 꼭 바꾸세요
@@ -45,6 +48,7 @@ function doPost(e) {
     // 송출 화면용 (번호 없이)
     if (d.action === "poll") return json(poll(d));
     if (d.action === "screens") return json({ ok: true, screens: getState().screens });
+    if (d.action === "chunk") return json(chunk(d));
 
     // 여기부터 관리 페이지용 (관리자 번호 필요)
     const lockMsg = pinLocked();
@@ -165,7 +169,7 @@ function poll(d) {
   if (!scr) return { ok: false, error: "noscreen", screens: st.screens };
 
   const now = Date.now();
-  const seen = { t: now, rev: Number(d.playing) || 0, idx: Number(d.idx) || 0, idxs: (Array.isArray(d.idxs) ? d.idxs : []).slice(0, 4).map((x) => Number(x) || 0), err: safe(d.err, 120), w: Number(d.w) || 0, h: Number(d.h) || 0 };
+  const seen = { t: now, rev: Number(d.playing) || 0, idx: Number(d.idx) || 0, idxs: (Array.isArray(d.idxs) ? d.idxs : []).slice(0, 4).map((x) => Number(x) || 0), err: safe(d.err, 120), dl: safe(d.dl, 60), w: Number(d.w) || 0, h: Number(d.h) || 0 };
   cache().put("sg_seen_" + id, JSON.stringify(seen), 21600);
   // 캐시가 지워져도 "마지막 접속"을 알 수 있게 10분에 한 번만 속성에도 남김
   if (!cache().get("sg_pseen_" + id)) {
@@ -199,6 +203,41 @@ function resolve(a, media) {
   }));
   const layout = LAYOUT_ZONES[a.layout] ? a.layout : "full";
   return { layout: layout, zones: zones, items: zones[0].items, fit: a.fit === "cover" ? "cover" : "contain", sound: !!a.sound, off: !!a.off };
+}
+
+// ---------------------------------------------------------------------
+//  드라이브 영상 중계
+//   드라이브는 다른 사이트(송출 화면) 안의 영상 플레이어가 직접 받는 것을 막아요(403).
+//   서버에서 받는 건 허용해서, 여기서 조각(6MB)씩 받아 송출 화면에 넘겨줍니다.
+//   송출 화면은 조각을 모아 PC에 저장해 두고 그 파일로 틀어요. (처음 한 번만 받음)
+//   미디어 목록에 등록된 드라이브 영상만 받을 수 있어요.
+// ---------------------------------------------------------------------
+const CHUNK_MAX = 8 * 1024 * 1024;
+
+function driveIdOf(url) {
+  const m = String(url).match(/(?:\/file\/d\/|[?&]id=|lh3\.googleusercontent\.com\/d\/)([A-Za-z0-9_-]{10,})/);
+  return m ? m[1] : "";
+}
+
+function chunk(d) {
+  const st = getState();
+  const m = st.media.filter((x) => x.id === String(d.m || ""))[0];
+  if (!m || m.type !== "video") return { ok: false, error: "nomedia" };
+  const fid = m.drive || driveIdOf(m.url);
+  if (!fid) return { ok: false, error: "notdrive" };
+  const start = Math.max(0, Math.floor(Number(d.start) || 0));
+  const len = Math.max(1, Math.min(CHUNK_MAX, Math.floor(Number(d.len) || CHUNK_MAX)));
+  const url = "https://drive.usercontent.google.com/download?id=" + encodeURIComponent(fid) + "&export=download&confirm=t";
+  const res = UrlFetchApp.fetch(url, { headers: { Range: "bytes=" + start + "-" + (start + len - 1) }, muteHttpExceptions: true, followRedirects: true });
+  const code = res.getResponseCode();
+  const h = res.getAllHeaders();
+  const type = String(h["Content-Type"] || h["content-type"] || "");
+  if ((code !== 206 && code !== 200) || /text\/html/i.test(type)) return { ok: false, error: "drive" + code };
+  const range = String(h["Content-Range"] || h["content-range"] || "");
+  const bytes = res.getContent();
+  let total = Number((range.match(/\/(\d+)$/) || [])[1] || 0);
+  if (!total && code === 200) total = bytes.length;
+  return { ok: true, start: start, size: bytes.length, total: total, type: type, data: Utilities.base64Encode(bytes) };
 }
 
 // ---------------------------------------------------------------------
