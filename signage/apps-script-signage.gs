@@ -188,6 +188,7 @@ function poll(d) {
     cache().put("sg_pseen_" + id, "1", 600);
   }
 
+  try { tgPull(); } catch (e) {} // 텔레그램 새 메시지 확인 (8초에 한 번)
   const a = st.assign[id] || { rev: 0 };
   const out = { ok: true, name: scr.name, frame: scr.frame || "full", rev: a.rev || 0, cmd: a.cmd || null, now: now };
   if (Number(d.rev) === Number(a.rev || 0) && d.rev !== undefined && d.rev !== null) out.same = true;
@@ -256,6 +257,7 @@ function chunk(d) {
 // ---------------------------------------------------------------------
 function adminState() {
   runDueSchedules();
+  try { tgPull(); } catch (e) {}
   const st = getState();
   const keys = st.screens.map((s) => "sg_seen_" + s.id);
   const got = cache().getAll(keys);
@@ -649,16 +651,20 @@ function json(obj) {
 //   - 화면 상태 보기, 화면 끄기, 새로 고침, 미디어 골라 띄우기도 버튼으로.
 //   - 채팅 아래 [관리] 버튼은 관리 페이지를 텔레그램 안에서 엽니다 (번호 입력 없이).
 //   - 봇은 "/login 관리자번호" 로 등록한 사람만 쓸 수 있어요. (관리 페이지 › PC 설치에서 해제)
+//   - 텔레그램이 이 서버로 직접 보내는 방식(웹훅)은 Apps Script 응답 방식(302) 때문에 실패로 처리돼서,
+//     서버가 텔레그램에 새 메시지를 물어보는 방식으로 받아요.
+//     송출 화면·관리 페이지가 켜져 있으면 몇 초(약 8초) 안에, 다 꺼져 있어도 1분 안에 처리돼요.
 //
 //  [연결 방법]
 //   1. 텔레그램에서 @BotFather → /newbot → 이름 정하기 → 받은 토큰을 아래 TELEGRAM_TOKEN 에 넣고 저장
 //      (토큰은 GitHub에 올리지 마세요. setupTelegram 을 한 번 실행하면 스크립트 안에 저장되니,
 //       실행한 뒤에는 "" 로 지워도 되고 코드를 새로 붙여넣어도 그대로 유지됩니다)
-//   2. 함수 "setupTelegram" 을 골라 [실행] → 로그에 "봇 @이름 연결" 이 나오면 끝
-//   3. 텔레그램에서 내 봇을 열고 /login 관리자번호 를 보내면 등록됩니다.
+//   2. 프로젝트 설정에서 "appsscript.json 표시"를 켜고, appsscript.json 의 oauthScopes 에
+//        "https://www.googleapis.com/auth/script.scriptapp"  (1분마다 확인하는 트리거용) 을 추가하고 저장
+//   3. 함수 "setupTelegram" 을 골라 [실행] → 권한 승인 → 로그에 "봇 @이름 연결" 이 나오면 끝
+//   4. 텔레그램에서 내 봇을 열고 /login 관리자번호 를 보내면 등록됩니다.
 // =====================================================================
 const TELEGRAM_TOKEN = ""; // ★ 봇 토큰 (GitHub에 올리지 마세요)
-const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzBIXMXvv2_yZCYQX8L5IBlxD2wzIL9sICYavArIoxr-kaqb-LpTcX3UPHrfwY2FXUF3w/exec"; // 이 웹 앱 주소 (signage/common.js 의 SIGNAGE_URL 과 같게)
 const ADMIN_PAGE = "https://event.beommy.com/signage/admin.html";
 const TG_MAX_MB = 20; // 텔레그램 봇이 내려받을 수 있는 파일 크기 한도
 
@@ -678,10 +684,13 @@ function setupTelegram() {
   props().setProperty("tg_token", token);
   const me = tgApi("getMe");
   if (!me.ok) throw new Error("봇 토큰이 맞지 않아요: " + JSON.stringify(me));
-  let secret = props().getProperty("tg_secret");
-  if (!secret) { secret = Utilities.getUuid().replace(/-/g, ""); props().setProperty("tg_secret", secret); }
-  const wh = tgApi("setWebhook", { url: WEB_APP_URL + "?tg=" + secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true, max_connections: 1 });
+  // 웹훅은 끄고(서버가 물어보는 방식), 1분마다 확인하는 트리거를 만듦
+  const wh = tgApi("deleteWebhook", { drop_pending_updates: false });
   if (!wh.ok) throw new Error("연결 실패: " + JSON.stringify(wh));
+  props().deleteProperty("tg_secret");
+  props().setProperty("tg_mode", "poll");
+  ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === "tgCron") ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger("tgCron").timeBased().everyMinutes(1).create();
   tgApi("setMyCommands", { commands: [
     { command: "menu", description: "메뉴" },
     { command: "screens", description: "화면 상태" },
@@ -696,6 +705,35 @@ function setupTelegram() {
 /** 연결 상태 확인용 (편집기에서 실행) */
 function checkTelegram() {
   Logger.log(JSON.stringify(tgApi("getWebhookInfo")));
+  Logger.log("방식: " + (props().getProperty("tg_mode") || "웹훅") + ", 트리거 " +
+    ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === "tgCron").length + "개");
+}
+
+// ---- 새 메시지 가져오기 (서버가 물어보는 방식) ----
+const TG_PULL_SEC = 8; // 송출 화면·관리 페이지가 물어올 때 텔레그램을 확인하는 최소 간격
+function tgCron() { tgPull(true); } // 1분마다 (아무 화면도 안 켜져 있을 때 대비)
+function tgPull(force) {
+  if (props().getProperty("tg_mode") !== "poll" || !tgToken()) return;
+  const c = cache();
+  const now = Date.now();
+  if (!force && now - Number(c.get("tg_pull") || 0) < TG_PULL_SEC * 1000) return;
+  c.put("tg_pull", String(now), 600);
+  let offset = Number(props().getProperty("tg_offset") || "0");
+  const r = tgApi("getUpdates", { offset: offset, timeout: 0, limit: 20, allowed_updates: ["message", "callback_query"] });
+  if (!r.ok || !r.result) return;
+  r.result.forEach((up) => {
+    offset = up.update_id + 1;
+    props().setProperty("tg_offset", String(offset)); // 처리 전에 넘겨서, 오류가 나도 같은 메시지를 계속 붙잡지 않게
+    const k = "tg_u_" + up.update_id;
+    if (c.get(k)) return;
+    c.put(k, "1", 21600);
+    try {
+      if (up.message) tgOnMessage(up.message);
+      else if (up.callback_query) tgOnCallback(up.callback_query);
+    } catch (err) {
+      console.log("tg error " + err);
+    }
+  });
 }
 
 // ---- 등록된 사용자 ----
