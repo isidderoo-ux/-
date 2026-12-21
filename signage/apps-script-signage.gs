@@ -14,6 +14,8 @@
  *      - 액세스 권한이 있는 사용자: 모든 사용자
  *    → [배포] 후 나오는 "웹 앱 URL"(…/exec)을 signage/common.js 의 SIGNAGE_URL 에 넣습니다.
  *
+ * 7. (선택) 텔레그램으로 관리하려면 파일 맨 아래 "텔레그램 봇 + 미니앱" 설명을 따라 setupTelegram 을 실행하세요.
+ *
  * [동작]
  *  - 각 PC의 송출 화면(…/signage/?s=화면ID)이 5초마다 "지금 뭘 틀지"를 물어봅니다.
  *  - 관리 페이지(…/signage/admin.html)에서 화면을 골라 송출하면 몇 초 안에 바뀝니다.
@@ -46,6 +48,7 @@ function doGet() {
 }
 
 function doPost(e) {
+  if (e && e.parameter && e.parameter.tg) return tgWebhook(e); // 텔레그램 봇이 보내는 알림
   try {
     const d = JSON.parse(e.postData.contents);
     // 송출 화면용 (번호 없이)
@@ -56,7 +59,11 @@ function doPost(e) {
     // 여기부터 관리 페이지용 (관리자 번호 필요)
     const lockMsg = pinLocked();
     if (lockMsg) return json({ ok: false, error: "locked" });
-    if (String(d.pin || "") !== ADMIN_PIN) {
+    if (d.tg) {
+      // 텔레그램 미니앱: 텔레그램이 서명한 사용자 정보로 확인 (등록된 사람만)
+      const who = tgVerify(d.tg);
+      if (!who) { pinFail(); return json({ ok: false, error: "tgauth" }); }
+    } else if (String(d.pin || "") !== ADMIN_PIN) {
       pinFail();
       return json({ ok: false, error: "pin" });
     }
@@ -72,6 +79,7 @@ function doPost(e) {
     if (d.action === "updateMedia") return json(withLock(() => updateMedia(d)));
     if (d.action === "deleteMedia") return json(withLock(() => deleteMedia(d)));
     if (d.action === "upload") return json(upload(d));
+    if (d.action === "tgRemove") return json(withLock(() => tgRemove(d)));
     return json({ ok: false, error: "unknown" });
   } catch (err) {
     return json({ ok: false, error: String(err) });
@@ -261,7 +269,7 @@ function adminState() {
     if (t) seen[s.id] = { t: t, old: true };
   });
   return { ok: true, screens: st.screens, media: st.media, assign: st.assign, seen: seen, now: Date.now(), maxUploadMb: MAX_UPLOAD_MB,
-    schedules: st.schedules || [], clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
+    tg: tgInfo(), schedules: st.schedules || [], clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
 }
 
 function screenIds(st, d) {
@@ -592,7 +600,11 @@ function upload(d) {
   const bytes = Utilities.base64Decode(String(d.data || ""));
   if (!bytes.length) return { ok: false, error: "empty" };
   if (bytes.length > MAX_UPLOAD_MB * 1024 * 1024) return { ok: false, error: "big" };
-  const name = safe(d.name, 100) || "파일";
+  return saveFile(bytes, mime, type, safe(d.name, 100) || "파일");
+}
+
+/** 파일을 드라이브 "사이니지 미디어" 폴더에 저장하고 미디어로 등록 */
+function saveFile(bytes, mime, type, name) {
   const file = getFolder().createFile(Utilities.newBlob(bytes, mime, name));
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   const fid = file.getId();
@@ -629,4 +641,320 @@ function safe(v, max) {
 }
 function json(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// =====================================================================
+//  텔레그램 봇 + 미니앱
+//   - 봇에게 사진·영상을 보내면 미디어에 추가되고 "어느 화면에 띄울까요?" 버튼이 나옵니다.
+//   - 화면 상태 보기, 화면 끄기, 새로 고침, 미디어 골라 띄우기도 버튼으로.
+//   - 채팅 아래 [관리] 버튼은 관리 페이지를 텔레그램 안에서 엽니다 (번호 입력 없이).
+//   - 봇은 "/login 관리자번호" 로 등록한 사람만 쓸 수 있어요. (관리 페이지 › PC 설치에서 해제)
+//
+//  [연결 방법]
+//   1. 텔레그램에서 @BotFather → /newbot → 이름 정하기 → 받은 토큰을 아래 TELEGRAM_TOKEN 에 넣고 저장
+//      (토큰은 GitHub에 올리지 마세요. setupTelegram 을 한 번 실행하면 스크립트 안에 저장되니,
+//       실행한 뒤에는 "" 로 지워도 되고 코드를 새로 붙여넣어도 그대로 유지됩니다)
+//   2. 함수 "setupTelegram" 을 골라 [실행] → 로그에 "봇 @이름 연결" 이 나오면 끝
+//   3. 텔레그램에서 내 봇을 열고 /login 관리자번호 를 보내면 등록됩니다.
+// =====================================================================
+const TELEGRAM_TOKEN = ""; // ★ 봇 토큰 (GitHub에 올리지 마세요)
+const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzBIXMXvv2_yZCYQX8L5IBlxD2wzIL9sICYavArIoxr-kaqb-LpTcX3UPHrfwY2FXUF3w/exec"; // 이 웹 앱 주소 (signage/common.js 의 SIGNAGE_URL 과 같게)
+const ADMIN_PAGE = "https://event.beommy.com/signage/admin.html";
+const TG_MAX_MB = 20; // 텔레그램 봇이 내려받을 수 있는 파일 크기 한도
+
+function tgToken() { return props().getProperty("tg_token") || TELEGRAM_TOKEN; }
+
+function tgApi(method, payload) {
+  const r = UrlFetchApp.fetch("https://api.telegram.org/bot" + tgToken() + "/" + method, {
+    method: "post", contentType: "application/json", payload: JSON.stringify(payload || {}), muteHttpExceptions: true,
+  });
+  try { return JSON.parse(r.getContentText()); } catch (e) { return { ok: false }; }
+}
+
+/** 편집기에서 한 번 실행: 봇 연결 */
+function setupTelegram() {
+  const token = TELEGRAM_TOKEN || props().getProperty("tg_token");
+  if (!token) throw new Error("먼저 TELEGRAM_TOKEN 에 봇 토큰을 넣고 저장한 뒤 실행하세요.");
+  props().setProperty("tg_token", token);
+  const me = tgApi("getMe");
+  if (!me.ok) throw new Error("봇 토큰이 맞지 않아요: " + JSON.stringify(me));
+  let secret = props().getProperty("tg_secret");
+  if (!secret) { secret = Utilities.getUuid().replace(/-/g, ""); props().setProperty("tg_secret", secret); }
+  const wh = tgApi("setWebhook", { url: WEB_APP_URL + "?tg=" + secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true, max_connections: 1 });
+  if (!wh.ok) throw new Error("연결 실패: " + JSON.stringify(wh));
+  tgApi("setMyCommands", { commands: [
+    { command: "menu", description: "메뉴" },
+    { command: "screens", description: "화면 상태" },
+    { command: "login", description: "관리자 번호로 등록" },
+    { command: "logout", description: "등록 해제" },
+  ] });
+  tgApi("setChatMenuButton", { menu_button: { type: "web_app", text: "관리", web_app: { url: ADMIN_PAGE } } });
+  props().setProperty("tg_bot", me.result.username || "");
+  Logger.log("봇 @" + me.result.username + " 연결됐어요. 텔레그램에서 봇에게 /login 관리자번호 를 보내세요.");
+}
+
+/** 연결 상태 확인용 (편집기에서 실행) */
+function checkTelegram() {
+  Logger.log(JSON.stringify(tgApi("getWebhookInfo")));
+}
+
+// ---- 등록된 사용자 ----
+function tgUsers() { try { return JSON.parse(props().getProperty("tg_users") || "{}"); } catch (e) { return {}; } }
+function tgSaveUsers(u) { props().setProperty("tg_users", JSON.stringify(u)); }
+function tgInfo() {
+  const u = tgUsers();
+  return { on: !!tgToken(), bot: props().getProperty("tg_bot") || "",
+    users: Object.keys(u).map((id) => ({ id: id, name: u[id].name, at: u[id].at })) };
+}
+function tgRemove(d) {
+  const u = tgUsers();
+  delete u[String(d.id)];
+  tgSaveUsers(u);
+  return adminState();
+}
+function tgName(f) {
+  return safe(((f.first_name || "") + " " + (f.last_name || "")).trim() || (f.username ? "@" + f.username : String(f.id)), 40);
+}
+
+/** 미니앱이 보낸 initData 확인 → 등록된 사용자 id (아니면 "") */
+function tgVerify(initData) {
+  const token = tgToken();
+  if (!token) return "";
+  const params = {};
+  String(initData).split("&").forEach((kv) => {
+    const i = kv.indexOf("=");
+    if (i > 0) params[decodeURIComponent(kv.slice(0, i).replace(/\+/g, "%20"))] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, "%20"));
+  });
+  const hash = params.hash;
+  if (!hash) return "";
+  delete params.hash;
+  const check = Object.keys(params).sort().map((k) => k + "=" + params[k]).join("\n");
+  const bytes = (str) => Utilities.newBlob(str).getBytes();
+  const key = Utilities.computeHmacSha256Signature(bytes(token), bytes("WebAppData"));
+  const sig = Utilities.computeHmacSha256Signature(bytes(check), key)
+    .map((b) => ("0" + ((b + 256) % 256).toString(16)).slice(-2)).join("");
+  if (sig !== hash) return "";
+  if (Date.now() / 1000 - Number(params.auth_date || 0) > 7 * 86400) return ""; // 1주일 지난 서명은 안 받음
+  let user = {};
+  try { user = JSON.parse(params.user || "{}"); } catch (e) {}
+  const id = String(user.id || "");
+  return id && tgUsers()[id] ? id : "";
+}
+
+// ---- 봇 알림 처리 ----
+function tgWebhook(e) {
+  try {
+    if (!props().getProperty("tg_secret") || e.parameter.tg !== props().getProperty("tg_secret")) return json({ ok: false });
+    const up = JSON.parse(e.postData.contents);
+    // 같은 알림이 두 번 와도 한 번만 처리
+    const k = "tg_u_" + up.update_id;
+    if (cache().get(k)) return json({ ok: true });
+    cache().put(k, "1", 21600);
+    if (up.message) tgOnMessage(up.message);
+    else if (up.callback_query) tgOnCallback(up.callback_query);
+  } catch (err) {
+    console.log("tg error " + err);
+  }
+  return json({ ok: true });
+}
+
+function tgSend(chat, text, kb) {
+  const p = { chat_id: chat, text: text };
+  if (kb) p.reply_markup = { inline_keyboard: kb };
+  return tgApi("sendMessage", p);
+}
+function tgEdit(chat, msgId, text, kb) {
+  const p = { chat_id: chat, message_id: msgId, text: text, reply_markup: { inline_keyboard: kb || [] } };
+  return tgApi("editMessageText", p);
+}
+
+function tgOnMessage(m) {
+  if (!m.chat || m.chat.type !== "private" || !m.from) return; // 1:1 채팅만
+  const chat = m.chat.id;
+  const uid = String(m.from.id);
+  const text = String(m.text || "").trim();
+  if (/^\/login(@\w+)?(\s|$)/.test(text)) {
+    tgApi("deleteMessage", { chat_id: chat, message_id: m.message_id }); // 번호가 채팅에 남지 않게
+    if (pinLocked()) return tgSend(chat, "번호를 여러 번 틀려서 10분간 잠겼어요. 잠시 뒤 다시 해 주세요.");
+    if (text.split(/\s+/)[1] !== ADMIN_PIN) { pinFail(); return tgSend(chat, "관리자 번호가 틀렸어요. /login 관리자번호 형식으로 보내 주세요."); }
+    withLock(() => { const u = tgUsers(); u[uid] = { name: tgName(m.from), at: Date.now() }; tgSaveUsers(u); return {}; });
+    tgSend(chat, "✅ 등록됐어요, " + tgName(m.from) + "님.\n사진·영상을 보내면 화면에 띄울 수 있어요. (" + TG_MAX_MB + "MB까지, 큰 영상은 드라이브 공유 링크를 보내 주세요)");
+    return tgMenu(chat);
+  }
+  if (!tgUsers()[uid]) return tgSend(chat, "동해 PC 사이니지 봇이에요.\n쓰려면 먼저 등록해 주세요:  /login 관리자번호");
+  if (/^\/logout/.test(text)) {
+    withLock(() => { const u = tgUsers(); delete u[uid]; tgSaveUsers(u); return {}; });
+    return tgSend(chat, "등록을 해제했어요.");
+  }
+  if (/^\/screens/.test(text)) return tgSend(chat, tgStatusText(), [[{ text: "↻ 다시 보기", callback_data: "st" }, { text: "☰ 메뉴", callback_data: "menu" }]]);
+  if (m.photo || m.video || m.animation || m.document) return tgOnFile(m);
+  const link = (text.match(/https:\/\/\S+/) || [])[0];
+  if (link) return tgOnLink(chat, link, text.replace(link, "").trim());
+  return tgMenu(chat);
+}
+
+function tgMenuKb() {
+  return [
+    [{ text: "📺 화면 상태", callback_data: "st" }],
+    [{ text: "🖼 미디어 골라 띄우기", callback_data: "ml|0" }],
+    [{ text: "⬛ 화면 끄기", callback_data: "pk|off" }, { text: "🔄 새로 고침", callback_data: "pk|rl" }],
+    [{ text: "📱 관리 페이지 열기", web_app: { url: ADMIN_PAGE } }],
+  ];
+}
+function tgMenu(chat, msgId) {
+  const t = "동해 PC 사이니지\n사진·영상을 이 채팅에 보내면 바로 화면에 띄울 수 있어요.";
+  return msgId ? tgEdit(chat, msgId, t, tgMenuKb()) : tgSend(chat, t, tgMenuKb());
+}
+
+function tgIsOnline(id) {
+  const v = cache().get("sg_seen_" + id);
+  if (!v) return false;
+  try { return Date.now() - JSON.parse(v).t < 25000; } catch (e) { return false; }
+}
+function tgStatusText() {
+  runDueSchedules();
+  const st = getState();
+  const byId = {};
+  st.media.forEach((m) => (byId[m.id] = m));
+  const lines = st.screens.map((s) => {
+    const a = st.assign[s.id] || {};
+    const names = [];
+    zonesOf(a).forEach((z) => (z.items || []).forEach((it) => { if (byId[it.m] && names.indexOf(byId[it.m].name) < 0) names.push(byId[it.m].name); }));
+    let err = "";
+    try { err = (JSON.parse(cache().get("sg_seen_" + s.id) || "{}").err) || ""; } catch (e) {}
+    const what = a.off ? "⬛ 꺼짐" : names.length ? names.slice(0, 3).join(", ") + (names.length > 3 ? " 외 " + (names.length - 3) : "") : "-";
+    return (tgIsOnline(s.id) ? "🟢 " : "⚪ ") + s.name + "\n    " + what + (err ? "\n    ⚠ " + err : "");
+  });
+  return "📺 화면 상태 (" + Utilities.formatDate(new Date(), TIMEZONE, "HH:mm") + ")\n🟢 켜짐  ⚪ 꺼짐·연결 안 됨\n\n" + lines.join("\n");
+}
+
+/** 화면 고르기 버튼. act: go(미디어 띄우기) / off(끄기) / rl(새로 고침) */
+function tgScreenKb(act, arg) {
+  const st = getState();
+  const rows = [];
+  st.screens.forEach((s, i) => {
+    const b = { text: (tgIsOnline(s.id) ? "🟢 " : "⚪ ") + s.name, callback_data: act + "|" + (arg || "") + "|" + s.id };
+    if (i % 2 === 0) rows.push([b]); else rows[rows.length - 1].push(b);
+  });
+  rows.push([{ text: "모든 화면", callback_data: act + "|" + (arg || "") + "|all" }, { text: "닫기", callback_data: "x" }]);
+  return rows;
+}
+
+function tgOnFile(m) {
+  const chat = m.chat.id;
+  let f = null, mime = "", type = "", name = "";
+  if (m.photo) { f = m.photo[m.photo.length - 1]; mime = "image/jpeg"; type = "image"; }
+  else if (m.video || m.animation) { f = m.video || m.animation; mime = f.mime_type || "video/mp4"; type = "video"; name = f.file_name || ""; }
+  else if (m.document) {
+    f = m.document; mime = f.mime_type || ""; name = f.file_name || "";
+    type = /^image\//.test(mime) ? "image" : /^video\//.test(mime) ? "video" : "";
+    if (!type) return tgSend(chat, "이미지나 영상 파일만 띄울 수 있어요.");
+  }
+  if (f.file_size && f.file_size > TG_MAX_MB * 1024 * 1024) {
+    return tgSend(chat, "텔레그램 봇은 " + TG_MAX_MB + "MB까지만 받을 수 있어요.\n큰 영상은 구글 드라이브에 올리고 \"링크가 있는 모든 사용자\"로 공유한 뒤, 그 링크를 이 채팅에 보내 주세요.");
+  }
+  const stamp = Utilities.formatDate(new Date(), TIMEZONE, "MM-dd HH:mm");
+  name = safe(m.caption, 60) || (name ? name.replace(/\.[^.]+$/, "") : (type === "image" ? "사진 " : "영상 ") + stamp);
+  const wait = tgSend(chat, "⏳ 받는 중… " + name);
+  const msgId = wait && wait.result ? wait.result.message_id : 0;
+  const fileInfo = tgApi("getFile", { file_id: f.file_id });
+  if (!fileInfo.ok) return msgId ? tgEdit(chat, msgId, "파일을 받지 못했어요. 다시 보내 주세요.") : null;
+  const r = UrlFetchApp.fetch("https://api.telegram.org/file/bot" + tgToken() + "/" + fileInfo.result.file_path, { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return msgId ? tgEdit(chat, msgId, "파일을 받지 못했어요. 다시 보내 주세요.") : null;
+  const ext = (String(fileInfo.result.file_path).match(/\.[A-Za-z0-9]+$/) || [""])[0];
+  const res = saveFile(r.getContent(), mime, type, name + ext);
+  if (!res.ok) return tgEdit(chat, msgId, "미디어에 추가하지 못했어요: " + (res.error || ""));
+  tgEdit(chat, msgId, "✅ 미디어에 추가했어요: " + name + "\n어느 화면에 띄울까요? (여러 개 눌러도 돼요)", tgScreenKb("go", res.added));
+}
+
+function tgOnLink(chat, url, name) {
+  const yt = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/.exec(url);
+  const did = driveIdOf(url);
+  const path = url.split(/[?#]/)[0].toLowerCase();
+  let type = yt ? "youtube" : did ? "" : /\.(jpe?g|png|gif|webp|avif|bmp|svg)$/.test(path) ? "image" : /\.(mp4|webm|m4v|mov|ogv)$/.test(path) ? "video" : "web";
+  name = safe(name, 60) || (type === "youtube" ? "유튜브 " : "링크 ") + Utilities.formatDate(new Date(), TIMEZONE, "MM-dd HH:mm");
+  if (!type) {
+    // 드라이브 링크는 종류를 알 수 없어서 물어봄
+    cache().put("tg_link_" + chat, JSON.stringify({ url: url, name: name }), 3600);
+    return tgSend(chat, "구글 드라이브 링크예요. 어떤 파일인가요?\n(파일은 \"링크가 있는 모든 사용자\"로 공유돼 있어야 해요)",
+      [[{ text: "🖼 이미지", callback_data: "ty|image" }, { text: "🎬 영상", callback_data: "ty|video" }]]);
+  }
+  return tgAddLink(chat, url, type, name, 0);
+}
+function tgAddLink(chat, url, type, name, msgId) {
+  const did = driveIdOf(url);
+  if (did && type === "image") url = "https://lh3.googleusercontent.com/d/" + did;
+  if (did && type === "video") url = "https://drive.usercontent.google.com/download?id=" + did + "&export=download&confirm=t";
+  const res = withLock(() => addMedia({ name: name, type: type, url: url }));
+  if (!res.ok) return tgSend(chat, "추가하지 못했어요: " + (res.error || ""));
+  const t = "✅ 미디어에 추가했어요: " + name + (did && type === "video" ? "\n(드라이브 영상은 각 PC가 처음 한 번 받아 저장한 뒤 틀어요)" : "") + "\n어느 화면에 띄울까요?";
+  return msgId ? tgEdit(chat, msgId, t, tgScreenKb("go", res.added)) : tgSend(chat, t, tgScreenKb("go", res.added));
+}
+
+function tgOnCallback(q) {
+  const chat = q.message && q.message.chat && q.message.chat.id;
+  const msgId = q.message && q.message.message_id;
+  const answer = (text) => tgApi("answerCallbackQuery", { callback_query_id: q.id, text: text || "" });
+  if (!chat || !tgUsers()[String(q.from.id)]) return answer("먼저 /login 관리자번호 로 등록해 주세요.");
+  const p = String(q.data || "").split("|");
+  const act = p[0];
+  if (act === "x") { answer(); return tgApi("deleteMessage", { chat_id: chat, message_id: msgId }); }
+  if (act === "menu") { answer(); return tgMenu(chat, msgId); }
+  if (act === "st") { answer("새로 봤어요"); return tgEdit(chat, msgId, tgStatusText(), [[{ text: "↻ 다시 보기", callback_data: "st" }, { text: "☰ 메뉴", callback_data: "menu" }]]); }
+  if (act === "pk") {
+    answer();
+    return tgEdit(chat, msgId, p[1] === "off" ? "어느 화면을 끌까요? (검은 화면)" : "어느 화면을 새로 고칠까요?", tgScreenKb(p[1] === "off" ? "off" : "rl"));
+  }
+  if (act === "ml") {
+    answer();
+    const st = getState();
+    const page = Math.max(0, Number(p[1]) || 0), per = 8;
+    const list = st.media.slice(page * per, page * per + per);
+    const icon = { image: "🖼", video: "🎬", youtube: "▶️", web: "🌐" };
+    const kb = list.map((m) => [{ text: (icon[m.type] || "") + " " + m.name, callback_data: "mp|" + m.id }]);
+    const nav = [];
+    if (page > 0) nav.push({ text: "◀ 이전", callback_data: "ml|" + (page - 1) });
+    if ((page + 1) * per < st.media.length) nav.push({ text: "다음 ▶", callback_data: "ml|" + (page + 1) });
+    if (nav.length) kb.push(nav);
+    kb.push([{ text: "☰ 메뉴", callback_data: "menu" }]);
+    return tgEdit(chat, msgId, st.media.length ? "띄울 미디어를 고르세요 (최근 것부터)" : "미디어가 없어요. 사진·영상을 이 채팅에 보내 주세요.", kb);
+  }
+  if (act === "mp") {
+    answer();
+    const m = getState().media.filter((x) => x.id === p[1])[0];
+    if (!m) return tgEdit(chat, msgId, "지워진 미디어예요.", [[{ text: "☰ 메뉴", callback_data: "menu" }]]);
+    return tgEdit(chat, msgId, "\"" + m.name + "\" 을(를) 어느 화면에 띄울까요? (여러 개 눌러도 돼요)", tgScreenKb("go", m.id));
+  }
+  if (act === "ty") {
+    const v = cache().get("tg_link_" + chat);
+    if (!v) { answer("시간이 지났어요. 링크를 다시 보내 주세요."); return; }
+    cache().remove("tg_link_" + chat);
+    answer();
+    const l = JSON.parse(v);
+    return tgAddLink(chat, l.url, p[1] === "video" ? "video" : "image", l.name, msgId);
+  }
+  if (act === "go" || act === "off" || act === "rl") {
+    const st = getState();
+    const ids = p[2] === "all" ? st.screens.map((s) => s.id) : st.screens.filter((s) => s.id === p[2]).map((s) => s.id);
+    if (!ids.length) return answer("없는 화면이에요.");
+    const label = p[2] === "all" ? "모든 화면" : st.screens.filter((s) => s.id === p[2])[0].name;
+    let res, done;
+    if (act === "go") {
+      const m = st.media.filter((x) => x.id === p[1])[0];
+      if (!m) return answer("지워진 미디어예요.");
+      res = withLock(() => send({ screens: ids, layout: "full", zones: [{ items: [{ m: m.id, sec: 0 }] }] }));
+      done = "▶ " + label + "에 띄웠어요";
+    } else if (act === "off") {
+      res = withLock(() => send({ screens: ids, off: true, zones: [{ items: [] }] }));
+      done = "⬛ " + label + " 껐어요";
+    } else {
+      res = withLock(() => command({ screens: ids, type: "reload" }));
+      done = "🔄 " + label + " 새로 고침";
+    }
+    if (!res.ok) return answer("실패했어요: " + (res.error || ""));
+    answer(done + " (5초 안에 바뀌어요)");
+    const old = String((q.message && q.message.text) || "");
+    return tgEdit(chat, msgId, (old.indexOf("\n✓") >= 0 ? old : old + "\n") + "\n✓ " + done, q.message.reply_markup ? q.message.reply_markup.inline_keyboard : []);
+  }
+  return answer();
 }
