@@ -38,7 +38,9 @@ const MAX_SCHEDULES = 100;
 // 화면에서 내용이 나오는 영역: full 전체 / square 가운데 정사각형 / wide 가운데 16:9 (세로형 모니터용)
 const FRAMES = ["full", "square", "wide"];
 const FOLDER_NAME = "사이니지 미디어";
-const MAX_UPLOAD_MB = 30; // 관리 페이지에서 바로 올릴 수 있는 파일 크기 (더 큰 영상은 드라이브에 직접 올리고 링크로 추가)
+const MAX_UPLOAD_MB = 30; // 한 번에 보내는 작은 파일 크기 (이보다 크면 조각으로 나눠 올림)
+const MAX_BIG_MB = 2000; // 조각으로 나눠 올릴 수 있는 파일 크기
+const UP_CHUNK = 8 * 1024 * 1024; // 큰 파일 한 조각 (256KB의 배수여야 함)
 const MEDIA_TYPES = ["image", "video", "web", "youtube"];
 // 분할 화면 모양별 칸 수 (signage/common.js 의 SG_LAYOUTS 와 맞춰 주세요)
 const LAYOUT_ZONES = { full: 1, lr: 2, tb: 2, c3: 3, l3: 3, g4: 4 };
@@ -79,6 +81,8 @@ function doPost(e) {
     if (d.action === "updateMedia") return json(withLock(() => updateMedia(d)));
     if (d.action === "deleteMedia") return json(withLock(() => deleteMedia(d)));
     if (d.action === "upload") return json(upload(d));
+    if (d.action === "upStart") return json(upStart(d));
+    if (d.action === "upChunk") return json(upChunk(d));
     if (d.action === "tgRemove") return json(withLock(() => tgRemove(d)));
     return json({ ok: false, error: "unknown" });
   } catch (err) {
@@ -270,7 +274,7 @@ function adminState() {
     const t = Number(props().getProperty("sg_lastseen_" + s.id) || "0");
     if (t) seen[s.id] = { t: t, old: true };
   });
-  return { ok: true, screens: st.screens, media: st.media, assign: st.assign, seen: seen, now: Date.now(), maxUploadMb: MAX_UPLOAD_MB,
+  return { ok: true, screens: st.screens, media: st.media, assign: st.assign, seen: seen, now: Date.now(), maxUploadMb: MAX_UPLOAD_MB, maxBigMb: MAX_BIG_MB,
     tg: tgInfo(), schedules: st.schedules || [], clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
 }
 
@@ -605,15 +609,78 @@ function upload(d) {
   return saveFile(bytes, mime, type, safe(d.name, 100) || "파일");
 }
 
+// ---------------------------------------------------------------------
+//  큰 파일 올리기: 브라우저가 8MB씩 보내면 드라이브 "이어 올리기(resumable)"로 이어 붙임
+// ---------------------------------------------------------------------
+function hdr(res, name) {
+  const h = res.getAllHeaders();
+  for (const k in h) if (k.toLowerCase() === name) return String(h[k]);
+  return "";
+}
+function upStart(d) {
+  const mime = String(d.mime || "");
+  const type = /^image\//.test(mime) ? "image" : /^video\//.test(mime) ? "video" : "";
+  const size = Math.floor(Number(d.size) || 0);
+  if (!type) return { ok: false, error: "type" };
+  if (size <= 0 || size > MAX_BIG_MB * 1024 * 1024) return { ok: false, error: "big" };
+  const name = safe(d.name, 100) || "파일";
+  const res = UrlFetchApp.fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", {
+    method: "post", contentType: "application/json; charset=UTF-8",
+    headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken(), "X-Upload-Content-Type": mime, "X-Upload-Content-Length": String(size) },
+    payload: JSON.stringify({ name: name, parents: [getFolder().getId()] }), muteHttpExceptions: true,
+  });
+  const uri = hdr(res, "location");
+  if (res.getResponseCode() !== 200 || !uri) return { ok: false, error: "upfail: " + res.getResponseCode() };
+  const id = Utilities.getUuid();
+  cache().put("sg_up_" + id, JSON.stringify({ uri: uri, size: size, mime: mime, type: type, name: name }), 21600);
+  return { ok: true, id: id, chunk: UP_CHUNK };
+}
+function upChunk(d) {
+  const v = cache().get("sg_up_" + String(d.id || ""));
+  if (!v) return { ok: false, error: "upgone" };
+  const up = JSON.parse(v);
+  if (d.probe) {
+    // 연결이 끊겼을 때: 드라이브가 어디까지 받았는지 물어봄
+    const pr = UrlFetchApp.fetch(up.uri, { method: "put", payload: "", muteHttpExceptions: true, headers: { "Content-Range": "bytes */" + up.size } });
+    if (pr.getResponseCode() === 308) {
+      const m = /bytes=0-(\d+)/.exec(hdr(pr, "range"));
+      return { ok: true, next: m ? Number(m[1]) + 1 : 0 };
+    }
+    if (pr.getResponseCode() !== 200 && pr.getResponseCode() !== 201) return { ok: false, error: "upfail: " + pr.getResponseCode() };
+    return upDone(up, d.id, JSON.parse(pr.getContentText()).id); // 사실 다 받았음
+  }
+  const start = Math.floor(Number(d.start) || 0);
+  const bytes = Utilities.base64Decode(String(d.data || ""));
+  if (!bytes.length || start + bytes.length > up.size) return { ok: false, error: "bad" };
+  const res = UrlFetchApp.fetch(up.uri, {
+    method: "put", contentType: up.mime, payload: bytes, muteHttpExceptions: true,
+    headers: { "Content-Range": "bytes " + start + "-" + (start + bytes.length - 1) + "/" + up.size },
+  });
+  const code = res.getResponseCode();
+  if (code === 308) {
+    const m = /bytes=0-(\d+)/.exec(hdr(res, "range"));
+    return { ok: true, next: m ? Number(m[1]) + 1 : 0 };
+  }
+  if (code !== 200 && code !== 201) return { ok: false, error: "upfail: " + code };
+  return upDone(up, d.id, JSON.parse(res.getContentText()).id);
+}
+function upDone(up, id, fid) {
+  cache().remove("sg_up_" + id);
+  DriveApp.getFileById(fid).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return withLock(() => addMedia({ name: up.name.replace(/\.[^.]+$/, ""), type: up.type, url: driveUrl(up.type, fid), drive: fid }));
+}
+function driveUrl(type, fid) {
+  return type === "image"
+    ? "https://lh3.googleusercontent.com/d/" + fid
+    : "https://drive.usercontent.google.com/download?id=" + fid + "&export=download&confirm=t";
+}
+
 /** 파일을 드라이브 "사이니지 미디어" 폴더에 저장하고 미디어로 등록 */
 function saveFile(bytes, mime, type, name) {
   const file = getFolder().createFile(Utilities.newBlob(bytes, mime, name));
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   const fid = file.getId();
-  const url = type === "image"
-    ? "https://lh3.googleusercontent.com/d/" + fid
-    : "https://drive.usercontent.google.com/download?id=" + fid + "&export=download&confirm=t";
-  return withLock(() => addMedia({ name: name.replace(/\.[^.]+$/, ""), type: type, url: url, drive: fid }));
+  return withLock(() => addMedia({ name: name.replace(/\.[^.]+$/, ""), type: type, url: driveUrl(type, fid), drive: fid }));
 }
 
 function getFolder() {
@@ -889,7 +956,8 @@ function tgOnFile(m) {
     if (!type) return tgSend(chat, "이미지나 영상 파일만 띄울 수 있어요.");
   }
   if (f.file_size && f.file_size > TG_MAX_MB * 1024 * 1024) {
-    return tgSend(chat, "텔레그램 봇은 " + TG_MAX_MB + "MB까지만 받을 수 있어요.\n큰 영상은 구글 드라이브에 올리고 \"링크가 있는 모든 사용자\"로 공유한 뒤, 그 링크를 이 채팅에 보내 주세요.");
+    return tgSend(chat, "텔레그램 봇은 " + TG_MAX_MB + "MB까지만 받을 수 있어요. (텔레그램 규칙)\n큰 영상은 아래 버튼으로 관리 페이지를 열어 [파일 올리기]로 올려 주세요. 크기 제한 없이 올라가요.\n(드라이브 공유 링크를 이 채팅에 보내도 돼요)",
+      [[{ text: "⬆ 큰 영상 올리기", web_app: { url: ADMIN_PAGE + "?tab=media" } }]]);
   }
   const stamp = Utilities.formatDate(new Date(), TIMEZONE, "MM-dd HH:mm");
   name = safe(m.caption, 60) || (name ? name.replace(/\.[^.]+$/, "") : (type === "image" ? "사진 " : "영상 ") + stamp);

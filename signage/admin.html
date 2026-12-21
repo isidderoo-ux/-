@@ -427,7 +427,7 @@
     }
     const ERR = { pin: "관리자 번호가 틀렸어요.", locked: "번호를 여러 번 틀려서 10분간 잠겼어요.", busy: "서버가 바빠요. 잠시 뒤 다시 해 주세요.",
       type: "이 종류는 쓸 수 없어요.", url: "https:// 로 시작하는 주소를 넣어 주세요.", big: "파일이 너무 커요.", full: "미디어가 너무 많아요. 안 쓰는 것을 지워 주세요.",
-      noscreen: "화면을 골라 주세요.", time: "시각을 넣어 주세요.", days: "요일이나 날짜를 골라 주세요.", empty: "틀 미디어를 골라 주세요.", nosched: "예약을 찾을 수 없어요.", end: "끝나는 시각은 시작 시각보다 늦어야 해요. (같은 날 안에서)", tgauth: "텔레그램 등록이 안 된 계정이에요. 봇 채팅에 /login 관리자번호 를 먼저 보내거나, 아래에 관리자 번호를 넣으세요.", nourl: "서버 주소(SIGNAGE_URL)가 아직 설정되지 않았어요.\nsignage/common.js 를 확인하세요." };
+      noscreen: "화면을 골라 주세요.", time: "시각을 넣어 주세요.", days: "요일이나 날짜를 골라 주세요.", empty: "틀 미디어를 골라 주세요.", nosched: "예약을 찾을 수 없어요.", end: "끝나는 시각은 시작 시각보다 늦어야 해요. (같은 날 안에서)", tgauth: "텔레그램 등록이 안 된 계정이에요. 봇 채팅에 /login 관리자번호 를 먼저 보내거나, 아래에 관리자 번호를 넣으세요.", upgone: "올리기 시간이 지났어요. 처음부터 다시 올려 주세요.", nourl: "서버 주소(SIGNAGE_URL)가 아직 설정되지 않았어요.\nsignage/common.js 를 확인하세요." };
     async function call(body, opts) {
       opts = opts || {};
       if (!opts.quiet) busy(true);
@@ -436,7 +436,7 @@
         if (!r.ok) {
           if (r.error === "tgauth") { TG = ""; sessionStorage.removeItem("sg.tg"); logout(ERR.tgauth); }
           else if (r.error === "pin" || r.error === "locked") { logout(ERR[r.error]); }
-          throw new Error(ERR[r.error] || r.error || "오류");
+          throw Object.assign(new Error(ERR[r.error] || r.error || "오류"), { code: r.error });
         }
         if (r.screens && r.media) setState(r);
         return r;
@@ -472,6 +472,8 @@
         if (PIN) sessionStorage.setItem("sg.pin", PIN);
         $("login").classList.add("hidden");
         $("app").classList.remove("hidden");
+        const qt = new URLSearchParams(location.search).get("tab"); // 텔레그램 "큰 영상 올리기" 버튼 → 미디어 탭으로
+        if (qt && document.querySelector(`[data-page="${CSS.escape(qt)}"]`)) showTab(qt);
         startRefresh();
       } catch (e) {
         PIN = "";
@@ -836,7 +838,7 @@
     }
     function renderMedia() {
       if (!S) return;
-      $("dropNote").textContent = `내 구글 드라이브 "사이니지 미디어" 폴더에 저장됩니다. (한 파일 ${S.maxUploadMb || 30}MB까지 — 더 큰 영상은 드라이브에 직접 올리고 아래 "링크로 추가")`;
+      $("dropNote").textContent = `내 구글 드라이브 "사이니지 미디어" 폴더에 저장됩니다. 큰 영상(${S.maxBigMb || 2000}MB까지)도 조각으로 나눠 올라가요. 다 올라갈 때까지 화면을 닫지 마세요.`;
       $("mediaGrid").innerHTML = S.media.map((m) => {
         const used = usedBy(m.id);
         return `<div class="mcard" data-id="${m.id}">
@@ -882,21 +884,67 @@
         r.readAsDataURL(file);
       });
     }
+    let uploading = false;
     async function uploadFiles(files) {
-      const max = (S.maxUploadMb || 30) * 1024 * 1024;
+      if (uploading) { toast("지금 올리는 중이에요. 끝난 뒤 다시 해 주세요."); return; }
+      const small = 8 * 1024 * 1024; // 이보다 크면 조각으로 나눠 올림
+      const max = (S.maxBigMb || 2000) * 1024 * 1024;
       files = files.filter((f) => /^(image|video)\//.test(f.type));
       if (!files.length) { toast("이미지나 영상 파일만 올릴 수 있어요"); return; }
+      uploading = true;
+      window.addEventListener("beforeunload", warnLeave);
       let done = 0;
-      for (const f of files) {
-        if (f.size > max) { toast(`"${f.name}" 은(는) ${Math.round(f.size / 1048576)}MB라 너무 커요.\n드라이브에 직접 올린 뒤 "링크로 추가"를 쓰세요.`, 6000); continue; }
-        toast(`올리는 중… ${f.name} (${done + 1}/${files.length})`, 600000);
-        try {
-          const data = await readB64(f);
-          await call({ action: "upload", name: f.name, mime: f.type, data }, { timeout: 300000 });
-          done++;
-        } catch (e) { return; }
+      try {
+        for (const [i, f] of files.entries()) {
+          const head = `올리는 중 (${i + 1}/${files.length}) ${f.name}`;
+          if (f.size > max) { toast(`"${f.name}" 은(는) 너무 커요. (${S.maxBigMb || 2000}MB까지)`, 6000); continue; }
+          try {
+            if (f.size <= small) {
+              toast(head, 600000);
+              await call({ action: "upload", name: f.name, mime: f.type, data: await readB64(f) }, { timeout: 300000 });
+            } else {
+              await uploadBig(f, head);
+            }
+            done++;
+          } catch (e) { toast(`"${f.name}" 올리기 실패: ${e.message || e}`, 8000); }
+        }
+      } finally {
+        uploading = false;
+        window.removeEventListener("beforeunload", warnLeave);
       }
       if (done) toast(`${done}개 올렸어요`);
+    }
+    function warnLeave(e) { e.preventDefault(); e.returnValue = ""; }
+    /** 큰 파일: 8MB씩 잘라 서버를 거쳐 드라이브에 이어 붙임 (중간에 끊기면 그 조각부터 다시) */
+    async function uploadBig(f, head) {
+      const st = await call({ action: "upStart", name: f.name, mime: f.type, size: f.size }, { quiet: true, timeout: 60000 });
+      const CH = st.chunk || 8 * 1024 * 1024;
+      let pos = 0, tries = 0;
+      const t0 = Date.now();
+      while (pos < f.size) {
+        const end = Math.min(pos + CH, f.size);
+        const pct = Math.floor((pos / f.size) * 100);
+        const left = pos > 0 ? Math.round(((Date.now() - t0) / pos) * (f.size - pos) / 60000) : 0;
+        toast(`${head}\n${pct}% · ${Math.round(pos / 1048576)} / ${Math.round(f.size / 1048576)}MB${left ? ` · 약 ${left}분 남음` : ""}\n(다 올라갈 때까지 이 화면을 닫지 마세요)`, 600000);
+        $("busy").classList.add("on"); $("busy").style.width = Math.max(3, pct) + "%";
+        try {
+          const data = await readB64(f.slice(pos, end));
+          const r = await call({ action: "upChunk", id: st.id, start: pos, data }, { quiet: true, timeout: 180000 });
+          tries = 0;
+          if (r.added) break; // 마지막 조각 → 미디어에 추가됨
+          pos = r.next || end;
+        } catch (e) {
+          if (++tries > 4 || /^(upgone|type|big|pin|locked|tgauth)$/.test(e.code || "")) { $("busy").classList.remove("on"); throw e; }
+          toast(`${head}\n연결이 끊겨 다시 시도하는 중… (${tries}/4)`, 600000);
+          await new Promise((ok) => setTimeout(ok, 3000 * tries));
+          try { // 드라이브가 어디까지 받았는지 확인하고 거기서부터
+            const pr = await call({ action: "upChunk", id: st.id, probe: true }, { quiet: true, timeout: 60000 });
+            if (pr.added) break;
+            pos = pr.next;
+          } catch (e2) {}
+        }
+      }
+      $("busy").classList.remove("on"); $("busy").style.width = "";
     }
 
     // 링크 추가
@@ -972,7 +1020,7 @@
         <li>Apps Script 편집기에서 <code>TELEGRAM_TOKEN</code> 에 토큰을 넣고, <code>appsscript.json</code> 의 oauthScopes 에 <code>"https://www.googleapis.com/auth/script.scriptapp"</code> 를 추가해 저장 → 함수 <b>setupTelegram</b> 을 [실행]하고 권한을 승인합니다. (토큰은 GitHub에 올리지 마세요)</li>
         <li>내 봇 채팅에 <code>/login 관리자번호</code> 를 보내면 등록됩니다. 여러 명 등록할 수 있어요.</li>
       </ol>
-      <div class="note">· 사진·영상(20MB까지)을 봇에게 보내면 미디어에 추가되고 "어느 화면에 띄울까요?" 버튼이 나와요. 큰 영상은 드라이브 공유 링크를 보내세요.<br>
+      <div class="note">· 사진·영상(20MB까지, 텔레그램 규칙)을 봇에게 보내면 미디어에 추가되고 "어느 화면에 띄울까요?" 버튼이 나와요. 더 큰 영상은 봇이 주는 <b>[큰 영상 올리기]</b> 버튼(관리 페이지 › 미디어)으로 올리세요.<br>
       · 봇 답장은 송출 화면이나 관리 페이지가 켜져 있으면 몇 초(약 8초) 안에, 다 꺼져 있으면 1분 안에 와요.<br>
       · 화면 상태 보기, 화면 끄기, 새로 고침도 버튼으로 할 수 있고, 채팅 아래 <b>[관리]</b> 버튼은 이 관리 페이지를 텔레그램 안에서 열어요(번호 입력 없이).</div>`;
       if (!t.on) { $("tgBox").innerHTML = `<div class="note" style="margin-bottom:6px">아직 연결 안 됨</div>` + how; return; }
