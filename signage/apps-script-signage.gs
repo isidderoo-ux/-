@@ -84,6 +84,7 @@ function doPost(e) {
     if (d.action === "upStart") return json(upStart(d));
     if (d.action === "upChunk") return json(upChunk(d));
     if (d.action === "tgRemove") return json(withLock(() => tgRemove(d)));
+    if (d.action === "moveInto") return json(withLock(() => moveInto(d.src, d.dst)));
     return json({ ok: false, error: "unknown" });
   } catch (err) {
     return json({ ok: false, error: String(err) });
@@ -587,6 +588,47 @@ function deleteMedia(d) {
   return adminState();
 }
 
+/** 미디어 내용을 새 파일로 바꿈. 미디어 id 가 그대로라 틀고 있는 화면·예약에 자동 반영 (예: 매주 바뀌는 QR) */
+function replaceInto(st, m, type, url, drive) {
+  const oldDrive = m.drive;
+  m.type = type;
+  m.url = url;
+  m.at = Date.now();
+  if (drive) m.drive = drive; else delete m.drive;
+  delete m.win;
+  bumpUsing(st, m.id);
+  if (oldDrive && oldDrive !== drive && !st.media.some((x) => x.drive === oldDrive)) {
+    try { DriveApp.getFileById(oldDrive).setTrashed(true); } catch (e) {} // 예전 파일은 휴지통으로
+  }
+}
+/** 이 미디어를 쓰는 화면 수·예약 수 */
+function usageOf(st, id) {
+  const has = (zones) => (zones || []).some((z) => (z.items || []).some((it) => it.m === id));
+  return {
+    screens: st.screens.filter((s) => has(zonesOf(st.assign[s.id] || {}))).length,
+    schedules: (st.schedules || []).filter((sc) => has(sc.show && sc.show.zones)).length,
+  };
+}
+function replaceMedia(id, type, url, drive) {
+  const st = getState();
+  const m = st.media.filter((x) => x.id === String(id))[0];
+  if (!m) return addMedia({ name: "교체된 파일", type: type, url: url, drive: drive });
+  replaceInto(st, m, type, url, drive);
+  saveState(st);
+  return Object.assign(adminState(), { added: m.id, replaced: m.id, usage: usageOf(st, m.id) });
+}
+/** 방금 올린 미디어(src)의 파일을 기존 미디어(dst)에 넣고, src 는 목록에서 뺌 */
+function moveInto(srcId, dstId) {
+  const st = getState();
+  const src = st.media.filter((x) => x.id === String(srcId))[0];
+  const dst = st.media.filter((x) => x.id === String(dstId))[0];
+  if (!src || !dst || src === dst) return { ok: false, error: "nomedia" };
+  st.media = st.media.filter((x) => x !== src);
+  replaceInto(st, dst, src.type, src.url, src.drive);
+  saveState(st);
+  return Object.assign(adminState(), { replaced: dst.id, usage: usageOf(st, dst.id) });
+}
+
 /** 이 미디어를 틀고 있는 화면은 다시 불러오도록 */
 function bumpUsing(st, mediaId) {
   let rev = 0;
@@ -606,7 +648,7 @@ function upload(d) {
   const bytes = Utilities.base64Decode(String(d.data || ""));
   if (!bytes.length) return { ok: false, error: "empty" };
   if (bytes.length > MAX_UPLOAD_MB * 1024 * 1024) return { ok: false, error: "big" };
-  return saveFile(bytes, mime, type, safe(d.name, 100) || "파일");
+  return saveFile(bytes, mime, type, safe(d.name, 100) || "파일", d.replace);
 }
 
 // ---------------------------------------------------------------------
@@ -637,7 +679,7 @@ function upStart(d) {
   const uri = hdr(res, "location");
   if (res.getResponseCode() !== 200 || !uri) return { ok: false, error: "upfail: " + res.getResponseCode() };
   const id = Utilities.getUuid();
-  cache().put("sg_up_" + id, JSON.stringify({ uri: uri, size: size, mime: mime, type: type, name: name }), 21600);
+  cache().put("sg_up_" + id, JSON.stringify({ uri: uri, size: size, mime: mime, type: type, name: name, replace: safe(d.replace, 20) }), 21600);
   // uri: 이 파일 하나만 올릴 수 있는 자리 (드라이브의 다른 파일엔 접근 못 함, 1주일 뒤 만료)
   return { ok: true, id: id, chunk: UP_CHUNK, uri: uri };
 }
@@ -673,6 +715,7 @@ function upChunk(d) {
 function upDone(up, id, fid) {
   cache().remove("sg_up_" + id);
   DriveApp.getFileById(fid).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  if (up.replace) return withLock(() => replaceMedia(up.replace, up.type, driveUrl(up.type, fid), fid));
   return withLock(() => addMedia({ name: up.name.replace(/\.[^.]+$/, ""), type: up.type, url: driveUrl(up.type, fid), drive: fid }));
 }
 function driveUrl(type, fid) {
@@ -682,10 +725,11 @@ function driveUrl(type, fid) {
 }
 
 /** 파일을 드라이브 "사이니지 미디어" 폴더에 저장하고 미디어로 등록 */
-function saveFile(bytes, mime, type, name) {
+function saveFile(bytes, mime, type, name, replaceId) {
   const file = getFolder().createFile(Utilities.newBlob(bytes, mime, name));
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   const fid = file.getId();
+  if (replaceId) return withLock(() => replaceMedia(replaceId, type, driveUrl(type, fid), fid));
   return withLock(() => addMedia({ name: name.replace(/\.[^.]+$/, ""), type: type, url: driveUrl(type, fid), drive: fid }));
 }
 
@@ -966,7 +1010,10 @@ function tgOnFile(m) {
       [[{ text: "⬆ 큰 영상 올리기", web_app: { url: ADMIN_PAGE + "?tab=media" } }]]);
   }
   const stamp = Utilities.formatDate(new Date(), TIMEZONE, "MM-dd HH:mm");
-  name = safe(m.caption, 60) || (name ? name.replace(/\.[^.]+$/, "") : (type === "image" ? "사진 " : "영상 ") + stamp);
+  const cap = safe(m.caption, 60);
+  name = cap || (name ? name.replace(/\.[^.]+$/, "") : (type === "image" ? "사진 " : "영상 ") + stamp);
+  // 설명(캡션)이 기존 이미지·영상 이름과 같으면 그 미디어를 새 파일로 교체 (예: 매주 바뀌는 QR)
+  const same = cap ? getState().media.filter((x) => x.name === cap && (x.type === "image" || x.type === "video"))[0] : null;
   const wait = tgSend(chat, "⏳ 받는 중… " + name);
   const msgId = wait && wait.result ? wait.result.message_id : 0;
   const fileInfo = tgApi("getFile", { file_id: f.file_id });
@@ -974,9 +1021,19 @@ function tgOnFile(m) {
   const r = UrlFetchApp.fetch("https://api.telegram.org/file/bot" + tgToken() + "/" + fileInfo.result.file_path, { muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) return msgId ? tgEdit(chat, msgId, "파일을 받지 못했어요. 다시 보내 주세요.") : null;
   const ext = (String(fileInfo.result.file_path).match(/\.[A-Za-z0-9]+$/) || [""])[0];
-  const res = saveFile(r.getContent(), mime, type, name + ext);
+  const res = saveFile(r.getContent(), mime, type, name + ext, same ? same.id : "");
   if (!res.ok) return tgEdit(chat, msgId, "미디어에 추가하지 못했어요: " + (res.error || ""));
-  tgEdit(chat, msgId, "✅ 미디어에 추가했어요: " + name + "\n어느 화면에 띄울까요? (여러 개 눌러도 돼요)", tgScreenKb("go", res.added));
+  if (res.replaced) return tgEdit(chat, msgId, tgReplacedText(name, res.usage), tgScreenKb("go", res.replaced));
+  const kb = tgScreenKb("go", res.added);
+  kb.splice(kb.length - 1, 0, [{ text: "🔁 기존 미디어와 바꾸기", callback_data: "rp|" + res.added }]);
+  tgEdit(chat, msgId, "✅ 미디어에 추가했어요: " + name + "\n어느 화면에 띄울까요? (여러 개 눌러도 돼요)\n예전 QR처럼 기존 것을 바꾸려면 [🔁 기존 미디어와 바꾸기]", kb);
+}
+function tgReplacedText(name, u) {
+  u = u || { screens: 0, schedules: 0 };
+  return "🔁 \"" + name + "\" 을(를) 새 파일로 바꿨어요.\n" +
+    (u.screens ? "지금 틀고 있는 화면 " + u.screens + "곳은 5초 안에 바뀌고, " : "") +
+    (u.schedules ? "예약 " + u.schedules + "개에도 자동으로 들어가요." : "예약에 넣어 두면 다음부터 새 파일로 나와요.") +
+    "\n다른 화면에도 띄우려면 아래에서 고르세요.";
 }
 
 function tgOnLink(chat, url, name) {
@@ -1036,6 +1093,28 @@ function tgOnCallback(q) {
     const m = getState().media.filter((x) => x.id === p[1])[0];
     if (!m) return tgEdit(chat, msgId, "지워진 미디어예요.", [[{ text: "☰ 메뉴", callback_data: "menu" }]]);
     return tgEdit(chat, msgId, "\"" + m.name + "\" 을(를) 어느 화면에 띄울까요? (여러 개 눌러도 돼요)", tgScreenKb("go", m.id));
+  }
+  if (act === "rp") {
+    // 방금 올린 파일로 바꿀 기존 미디어 고르기 (이미지·영상만)
+    answer();
+    const st = getState();
+    const src = st.media.filter((x) => x.id === p[1])[0];
+    if (!src) return tgEdit(chat, msgId, "지워진 미디어예요.", [[{ text: "☰ 메뉴", callback_data: "menu" }]]);
+    const list = st.media.filter((x) => x.id !== src.id && (x.type === "image" || x.type === "video"))
+      .sort((a, b) => (a.type === src.type ? 0 : 1) - (b.type === src.type ? 0 : 1)).slice(0, 12);
+    const kb = list.map((x) => {
+      const u = usageOf(st, x.id);
+      return [{ text: (x.type === "image" ? "🖼 " : "🎬 ") + x.name + (u.screens || u.schedules ? "  (화면 " + u.screens + " · 예약 " + u.schedules + ")" : ""), callback_data: "rw|" + src.id + "|" + x.id }];
+    });
+    kb.push([{ text: "취소", callback_data: "mp|" + src.id }]);
+    return tgEdit(chat, msgId, list.length ? "어떤 미디어를 방금 올린 \"" + src.name + "\" 로 바꿀까요?\n(그 미디어를 틀던 화면·예약에 그대로 반영돼요)" : "바꿀 이미지·영상이 없어요.", kb);
+  }
+  if (act === "rw") {
+    const res = withLock(() => moveInto(p[1], p[2]));
+    if (!res.ok) return answer("바꾸지 못했어요: " + (res.error || ""));
+    answer("바꿨어요");
+    const dst = res.media.filter((x) => x.id === res.replaced)[0];
+    return tgEdit(chat, msgId, tgReplacedText(dst.name, res.usage), tgScreenKb("go", dst.id));
   }
   if (act === "ty") {
     const v = cache().get("tg_link_" + chat);

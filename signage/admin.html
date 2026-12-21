@@ -89,7 +89,7 @@
     .scr .quick { margin: 10px 4px 0; display: flex; gap: 6px; }
 
     /* 미디어 */
-    .drop { border: 2px dashed #d4d4d8; border-radius: 16px; background: #fff; padding: 26px 16px; text-align: center; color: var(--sub); }
+    .drop { display: block; cursor: pointer; margin-bottom: 14px; border: 2px dashed #d4d4d8; border-radius: 16px; background: #fff; padding: 26px 16px; text-align: center; color: var(--sub); }
     .drop.over { border-color: var(--acc); background: #fff7f5; }
     .drop b { color: var(--ink); font-size: 16px; }
     .panel { background: #fff; border-radius: 16px; padding: 16px; margin-top: 14px; }
@@ -246,6 +246,7 @@
       <!-- 미디어 -->
       <div data-page="media" class="hidden">
         <h2>미디어</h2>
+        <input type="file" id="fileRep" accept="image/*,video/*" class="hidden" />
         <label class="drop" id="drop">
           <input type="file" id="file" accept="image/*,video/*" multiple class="hidden" />
           <b>이미지·영상 파일을 여기로 끌어 놓거나 눌러서 고르세요</b><br />
@@ -847,6 +848,7 @@
           <div class="note" style="margin:0 3px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${used.length ? "▶ " + sgEsc(used.join(", ")) : "&nbsp;"}</div>
           <div class="ma">
             <button class="btn sm" data-act="ren">이름</button>
+            ${m.type === "image" || m.type === "video" ? `<button class="btn sm" data-act="rep" title="새 파일로 바꾸기 — 이 미디어를 틀던 화면과 예약에 그대로 반영돼요 (예: 매주 바뀌는 QR)">교체</button>` : ""}
             ${m.type === "web" ? `<button class="btn sm${m.win ? " acc" : ""}" data-act="win" title="로그인이 필요한 사이트는 켜세요. 화면 안에 끼우지 않고 별도 크롬 창으로 띄워서 로그인이 유지돼요.">별도 창${m.win ? " ✓" : ""}</button>` : ""}
             <a class="btn sm" href="${sgEsc(m.url)}" target="_blank" rel="noopener" style="text-decoration:none">열기</a>
             <button class="btn sm danger" data-act="del">삭제</button>
@@ -855,7 +857,10 @@
       $("mediaGrid").querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", async () => {
         const id = b.closest(".mcard").dataset.id;
         const m = mediaById(id);
-        if (b.dataset.act === "win") {
+        if (b.dataset.act === "rep") {
+          repTarget = id;
+          $("fileRep").click();
+        } else if (b.dataset.act === "win") {
           await call({ action: "updateMedia", id, win: !m.win });
           toast(!m.win ? "별도 창으로 띄워요 (로그인 유지)" : "화면 안에 넣어서 띄워요");
         } else if (b.dataset.act === "ren") {
@@ -875,6 +880,12 @@
     ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
     drop.addEventListener("drop", (e) => uploadFiles([...e.dataTransfer.files]));
     $("file").addEventListener("change", () => { uploadFiles([...$("file").files]); $("file").value = ""; });
+    let repTarget = "";
+    $("fileRep").addEventListener("change", () => {
+      const f = $("fileRep").files[0];
+      $("fileRep").value = "";
+      if (f && repTarget) uploadFiles([f], repTarget);
+    });
 
     function readB64(file) {
       return new Promise((ok, no) => {
@@ -885,7 +896,7 @@
       });
     }
     let uploading = false;
-    async function uploadFiles(files) {
+    async function uploadFiles(files, replaceId) {
       if (uploading) { toast("지금 올리는 중이에요. 끝난 뒤 다시 해 주세요."); return; }
       const small = 8 * 1024 * 1024; // 이보다 크면 조각으로 나눠 올림
       const max = (S.maxBigMb || 2000) * 1024 * 1024;
@@ -893,18 +904,28 @@
       if (!files.length) { toast("이미지나 영상 파일만 올릴 수 있어요"); return; }
       uploading = true;
       window.addEventListener("beforeunload", warnLeave);
-      let done = 0;
+      let done = 0, replacedMsg = "";
       try {
         for (const [i, f] of files.entries()) {
-          const head = `올리는 중 (${i + 1}/${files.length}) ${f.name}`;
           if (f.size > max) { toast(`"${f.name}" 은(는) 너무 커요. (${S.maxBigMb || 2000}MB까지)`, 6000); continue; }
+          // 같은 이름의 이미지·영상이 있으면 교체할지 물어봄 (예: 매주 바뀌는 QR)
+          let rep = replaceId || "";
+          if (!rep) {
+            const base = f.name.replace(/\.[^.]+$/, "");
+            const same = S.media.find((m) => (m.type === "image" || m.type === "video") && m.name === base);
+            if (same && confirm(`"${base}" 이(가) 이미 있어요.\n새 파일로 교체할까요? (틀고 있는 화면·예약에 그대로 반영)\n\n취소를 누르면 따로 추가해요.`)) rep = same.id;
+          }
+          const target = rep ? mediaById(rep) : null;
+          const head = `${target ? "교체하는 중" : "올리는 중"} (${i + 1}/${files.length}) ${target ? target.name : f.name}`;
           try {
+            let r;
             if (f.size <= small) {
               toast(head, 600000);
-              await call({ action: "upload", name: f.name, mime: f.type, data: await readB64(f) }, { timeout: 300000 });
+              r = await call({ action: "upload", name: f.name, mime: f.type, data: await readB64(f), replace: rep }, { timeout: 300000 });
             } else {
-              await uploadBig(f, head);
+              r = await uploadBig(f, head, rep);
             }
+            if (r && r.replaced) replacedMsg = `"${target ? target.name : ""}" 을(를) 바꿨어요.` + (r.usage && r.usage.screens ? ` 틀고 있는 화면 ${r.usage.screens}곳은 5초 안에 바뀌어요.` : "") + (r.usage && r.usage.schedules ? ` 예약 ${r.usage.schedules}개에도 반영돼요.` : "");
             done++;
           } catch (e) { toast(`"${f.name}" 올리기 실패: ${e.message || e}`, 8000); }
         }
@@ -912,12 +933,13 @@
         uploading = false;
         window.removeEventListener("beforeunload", warnLeave);
       }
-      if (done) toast(`${done}개 올렸어요`);
+      if (done) toast(done === 1 && replacedMsg ? replacedMsg : `${done}개 올렸어요`, replacedMsg ? 6000 : 2500);
     }
     function warnLeave(e) { e.preventDefault(); e.returnValue = ""; }
     /** 큰 파일: 드라이브로 직접 올리고, 막히면 8MB씩 서버를 거쳐 이어 붙임 (중간에 끊기면 받은 곳부터 다시) */
-    async function uploadBig(f, head) {
-      const st = await call({ action: "upStart", name: f.name, mime: f.type, size: f.size, origin: location.origin }, { quiet: true, timeout: 60000 });
+    async function uploadBig(f, head, rep) {
+      const st = await call({ action: "upStart", name: f.name, mime: f.type, size: f.size, origin: location.origin, replace: rep || "" }, { quiet: true, timeout: 60000 });
+      let result = null;
       const CH = st.chunk || 8 * 1024 * 1024;
       let pos = 0, tries = 0;
       const t0 = Date.now();
@@ -943,7 +965,7 @@
           });
           let pr;
           try { pr = await probe(); } catch (e) { await new Promise((ok) => setTimeout(ok, 3000)); continue; }
-          if (pr.added) { $("busy").classList.remove("on"); $("busy").style.width = ""; return; }
+          if (pr.added) { $("busy").classList.remove("on"); $("busy").style.width = ""; return pr; }
           pos = pr.next || 0;
           if (pos === from && from === 0) break; // 직접 보내기가 막힘 → 서버를 거쳐서
         }
@@ -955,7 +977,7 @@
         try {
           const data = await readB64(f.slice(pos, end));
           const r = await call({ action: "upChunk", id: st.id, start: pos, data }, { quiet: true, timeout: 180000 });
-          if (r.added) break;
+          if (r.added) { result = r; break; }
           tries = 0;
           pos = r.next || end;
         } catch (e) {
@@ -964,12 +986,13 @@
           await new Promise((ok) => setTimeout(ok, 3000 * tries));
           try { // 드라이브가 어디까지 받았는지 확인하고 거기서부터
             const pr = await probe();
-            if (pr.added) break;
+            if (pr.added) { result = pr; break; }
             pos = pr.next;
           } catch (e2) {}
         }
       }
       $("busy").classList.remove("on"); $("busy").style.width = "";
+      return result;
     }
 
     // 링크 추가
