@@ -915,30 +915,55 @@
       if (done) toast(`${done}개 올렸어요`);
     }
     function warnLeave(e) { e.preventDefault(); e.returnValue = ""; }
-    /** 큰 파일: 8MB씩 잘라 서버를 거쳐 드라이브에 이어 붙임 (중간에 끊기면 그 조각부터 다시) */
+    /** 큰 파일: 드라이브로 직접 올리고, 막히면 8MB씩 서버를 거쳐 이어 붙임 (중간에 끊기면 받은 곳부터 다시) */
     async function uploadBig(f, head) {
-      const st = await call({ action: "upStart", name: f.name, mime: f.type, size: f.size }, { quiet: true, timeout: 60000 });
+      const st = await call({ action: "upStart", name: f.name, mime: f.type, size: f.size, origin: location.origin }, { quiet: true, timeout: 60000 });
       const CH = st.chunk || 8 * 1024 * 1024;
       let pos = 0, tries = 0;
       const t0 = Date.now();
+      const show = (at) => {
+        const pct = Math.floor((at / f.size) * 100);
+        const left = at > 0 ? Math.round(((Date.now() - t0) / at) * (f.size - at) / 60000) : 0;
+        toast(`${head}\n${pct}% · ${Math.round(at / 1048576)} / ${Math.round(f.size / 1048576)}MB${left ? ` · 약 ${left}분 남음` : ""}\n(다 올라갈 때까지 이 화면을 닫지 마세요)`, 600000);
+        $("busy").classList.add("on"); $("busy").style.width = Math.max(3, pct) + "%";
+      };
+      const probe = () => call({ action: "upChunk", id: st.id, probe: true }, { quiet: true, timeout: 60000 });
+      // 1) 드라이브로 직접 (빠름)
+      if (st.uri) {
+        for (let t = 0; t < 4 && pos < f.size; t++) {
+          show(pos);
+          const from = pos;
+          await new Promise((done) => {
+            const x = new XMLHttpRequest();
+            x.open("PUT", st.uri);
+            x.setRequestHeader("Content-Range", `bytes ${from}-${f.size - 1}/${f.size}`);
+            x.upload.onprogress = (e) => show(from + e.loaded);
+            x.onloadend = done;
+            x.send(f.slice(from));
+          });
+          let pr;
+          try { pr = await probe(); } catch (e) { await new Promise((ok) => setTimeout(ok, 3000)); continue; }
+          if (pr.added) { $("busy").classList.remove("on"); $("busy").style.width = ""; return; }
+          pos = pr.next || 0;
+          if (pos === from && from === 0) break; // 직접 보내기가 막힘 → 서버를 거쳐서
+        }
+      }
+      // 2) 서버를 거쳐서 8MB씩
       while (pos < f.size) {
         const end = Math.min(pos + CH, f.size);
-        const pct = Math.floor((pos / f.size) * 100);
-        const left = pos > 0 ? Math.round(((Date.now() - t0) / pos) * (f.size - pos) / 60000) : 0;
-        toast(`${head}\n${pct}% · ${Math.round(pos / 1048576)} / ${Math.round(f.size / 1048576)}MB${left ? ` · 약 ${left}분 남음` : ""}\n(다 올라갈 때까지 이 화면을 닫지 마세요)`, 600000);
-        $("busy").classList.add("on"); $("busy").style.width = Math.max(3, pct) + "%";
+        show(pos);
         try {
           const data = await readB64(f.slice(pos, end));
           const r = await call({ action: "upChunk", id: st.id, start: pos, data }, { quiet: true, timeout: 180000 });
+          if (r.added) break;
           tries = 0;
-          if (r.added) break; // 마지막 조각 → 미디어에 추가됨
           pos = r.next || end;
         } catch (e) {
           if (++tries > 4 || /^(upgone|type|big|pin|locked|tgauth)$/.test(e.code || "")) { $("busy").classList.remove("on"); throw e; }
           toast(`${head}\n연결이 끊겨 다시 시도하는 중… (${tries}/4)`, 600000);
           await new Promise((ok) => setTimeout(ok, 3000 * tries));
           try { // 드라이브가 어디까지 받았는지 확인하고 거기서부터
-            const pr = await call({ action: "upChunk", id: st.id, probe: true }, { quiet: true, timeout: 60000 });
+            const pr = await probe();
             if (pr.added) break;
             pos = pr.next;
           } catch (e2) {}

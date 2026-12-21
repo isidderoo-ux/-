@@ -610,7 +610,9 @@ function upload(d) {
 }
 
 // ---------------------------------------------------------------------
-//  큰 파일 올리기: 브라우저가 8MB씩 보내면 드라이브 "이어 올리기(resumable)"로 이어 붙임
+//  큰 파일 올리기: 서버가 드라이브에 "이어 올리기(resumable)" 자리를 만들고
+//   1) 브라우저가 그 자리로 직접 올림 (빠름, 관리 페이지 주소를 Origin 으로 등록해서 허용)
+//   2) 브라우저가 직접 못 보내면 8MB씩 서버를 거쳐 이어 붙임 (느리지만 확실)
 // ---------------------------------------------------------------------
 function hdr(res, name) {
   const h = res.getAllHeaders();
@@ -624,16 +626,20 @@ function upStart(d) {
   if (!type) return { ok: false, error: "type" };
   if (size <= 0 || size > MAX_BIG_MB * 1024 * 1024) return { ok: false, error: "big" };
   const name = safe(d.name, 100) || "파일";
+  const headers = { Authorization: "Bearer " + ScriptApp.getOAuthToken(), "X-Upload-Content-Type": mime, "X-Upload-Content-Length": String(size) };
+  const origin = String(d.origin || "");
+  if (/^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(origin)) headers.Origin = origin; // 이 주소의 브라우저가 직접 올릴 수 있게
   const res = UrlFetchApp.fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", {
     method: "post", contentType: "application/json; charset=UTF-8",
-    headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken(), "X-Upload-Content-Type": mime, "X-Upload-Content-Length": String(size) },
+    headers: headers,
     payload: JSON.stringify({ name: name, parents: [getFolder().getId()] }), muteHttpExceptions: true,
   });
   const uri = hdr(res, "location");
   if (res.getResponseCode() !== 200 || !uri) return { ok: false, error: "upfail: " + res.getResponseCode() };
   const id = Utilities.getUuid();
   cache().put("sg_up_" + id, JSON.stringify({ uri: uri, size: size, mime: mime, type: type, name: name }), 21600);
-  return { ok: true, id: id, chunk: UP_CHUNK };
+  // uri: 이 파일 하나만 올릴 수 있는 자리 (드라이브의 다른 파일엔 접근 못 함, 1주일 뒤 만료)
+  return { ok: true, id: id, chunk: UP_CHUNK, uri: uri };
 }
 function upChunk(d) {
   const v = cache().get("sg_up_" + String(d.id || ""));
