@@ -85,6 +85,7 @@ function doPost(e) {
     if (d.action === "upChunk") return json(upChunk(d));
     if (d.action === "tgRemove") return json(withLock(() => tgRemove(d)));
     if (d.action === "moveInto") return json(withLock(() => moveInto(d.src, d.dst)));
+    if (d.action === "setSlot") return json(withLock(() => setSlot(d)));
     return json({ ok: false, error: "unknown" });
   } catch (err) {
     return json({ ok: false, error: String(err) });
@@ -276,7 +277,7 @@ function adminState() {
     if (t) seen[s.id] = { t: t, old: true };
   });
   return { ok: true, screens: st.screens, media: st.media, assign: st.assign, seen: seen, now: Date.now(), maxUploadMb: MAX_UPLOAD_MB, maxBigMb: MAX_BIG_MB,
-    tg: tgInfo(), schedules: st.schedules || [], clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
+    tg: tgInfo(), schedules: st.schedules || [], slot: slotMedia(st) ? st.slot : "", clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
 }
 
 function screenIds(st, d) {
@@ -572,6 +573,7 @@ function deleteMedia(d) {
   const m = st.media.filter((x) => x.id === id)[0];
   if (!m) return adminState();
   st.media = st.media.filter((x) => x.id !== id);
+  if (st.slot === id) delete st.slot;
   bumpUsing(st, id);
   Object.keys(st.assign).forEach((k) => {
     const a = st.assign[k];
@@ -624,9 +626,23 @@ function moveInto(srcId, dstId) {
   const dst = st.media.filter((x) => x.id === String(dstId))[0];
   if (!src || !dst || src === dst) return { ok: false, error: "nomedia" };
   st.media = st.media.filter((x) => x !== src);
+  if (st.slot === src.id) st.slot = dst.id;
   replaceInto(st, dst, src.type, src.url, src.drive);
   saveState(st);
   return Object.assign(adminState(), { replaced: dst.id, usage: usageOf(st, dst.id) });
+}
+
+/** "QR 자리": 새 사진을 올릴 때 한 번에 바꿀 수 있게 정해 둔 이미지 미디어 (예: 매번 바뀌는 QR) */
+function slotMedia(st) {
+  return st.slot ? st.media.filter((x) => x.id === st.slot && x.type === "image")[0] || null : null;
+}
+function setSlot(d) {
+  const st = getState();
+  const id = String(d.id || "");
+  if (id && !st.media.some((x) => x.id === id && x.type === "image")) return { ok: false, error: "nomedia" };
+  if (id) st.slot = id; else delete st.slot;
+  saveState(st);
+  return adminState();
 }
 
 /** 이 미디어를 틀고 있는 화면은 다시 불러오도록 */
@@ -1026,6 +1042,11 @@ function tgOnFile(m) {
   if (res.replaced) return tgEdit(chat, msgId, tgReplacedText(name, res.usage), tgScreenKb("go", res.replaced));
   const kb = tgScreenKb("go", res.added);
   kb.splice(kb.length - 1, 0, [{ text: "🔁 기존 미디어와 바꾸기", callback_data: "rp|" + res.added }]);
+  const slot = type === "image" ? slotMedia(getState()) : null;
+  if (slot) {
+    kb.unshift([{ text: "⭐ QR 자리 바꾸기: " + slot.name, callback_data: "rw|" + res.added + "|" + slot.id }]);
+    return tgEdit(chat, msgId, "✅ 받았어요: " + name + "\nQR이면 맨 위 [⭐ QR 자리 바꾸기]를 누르세요. 예약과 화면에 그대로 들어가요.\n다른 사진이면 띄울 화면을 고르세요.", kb);
+  }
   tgEdit(chat, msgId, "✅ 미디어에 추가했어요: " + name + "\n어느 화면에 띄울까요? (여러 개 눌러도 돼요)\n예전 QR처럼 기존 것을 바꾸려면 [🔁 기존 미디어와 바꾸기]", kb);
 }
 function tgReplacedText(name, u) {
@@ -1101,10 +1122,10 @@ function tgOnCallback(q) {
     const src = st.media.filter((x) => x.id === p[1])[0];
     if (!src) return tgEdit(chat, msgId, "지워진 미디어예요.", [[{ text: "☰ 메뉴", callback_data: "menu" }]]);
     const list = st.media.filter((x) => x.id !== src.id && (x.type === "image" || x.type === "video"))
-      .sort((a, b) => (a.type === src.type ? 0 : 1) - (b.type === src.type ? 0 : 1)).slice(0, 12);
+      .sort((a, b) => (a.id === st.slot ? -1 : 0) - (b.id === st.slot ? -1 : 0) || (a.type === src.type ? 0 : 1) - (b.type === src.type ? 0 : 1)).slice(0, 12);
     const kb = list.map((x) => {
       const u = usageOf(st, x.id);
-      return [{ text: (x.type === "image" ? "🖼 " : "🎬 ") + x.name + (u.screens || u.schedules ? "  (화면 " + u.screens + " · 예약 " + u.schedules + ")" : ""), callback_data: "rw|" + src.id + "|" + x.id }];
+      return [{ text: (x.id === st.slot ? "⭐ " : x.type === "image" ? "🖼 " : "🎬 ") + x.name + (u.screens || u.schedules ? "  (화면 " + u.screens + " · 예약 " + u.schedules + ")" : ""), callback_data: "rw|" + src.id + "|" + x.id }];
     });
     kb.push([{ text: "취소", callback_data: "mp|" + src.id }]);
     return tgEdit(chat, msgId, list.length ? "어떤 미디어를 방금 올린 \"" + src.name + "\" 로 바꿀까요?\n(그 미디어를 틀던 화면·예약에 그대로 반영돼요)" : "바꿀 이미지·영상이 없어요.", kb);
@@ -1114,7 +1135,16 @@ function tgOnCallback(q) {
     if (!res.ok) return answer("바꾸지 못했어요: " + (res.error || ""));
     answer("바꿨어요");
     const dst = res.media.filter((x) => x.id === res.replaced)[0];
-    return tgEdit(chat, msgId, tgReplacedText(dst.name, res.usage), tgScreenKb("go", dst.id));
+    const kb = tgScreenKb("go", dst.id);
+    if (dst.type === "image" && res.slot !== dst.id) kb.splice(kb.length - 1, 0, [{ text: "⭐ 이걸 QR 자리로 정하기", callback_data: "sl|" + dst.id }]);
+    return tgEdit(chat, msgId, tgReplacedText(dst.name, res.usage), kb);
+  }
+  if (act === "sl") {
+    const res = withLock(() => setSlot({ id: p[1] }));
+    if (!res.ok) return answer("정하지 못했어요");
+    answer("QR 자리로 정했어요");
+    const m = res.media.filter((x) => x.id === p[1])[0];
+    return tgEdit(chat, msgId, "⭐ \"" + m.name + "\" 을(를) QR 자리로 정했어요.\n앞으로 사진을 보내면 맨 위에 [⭐ QR 자리 바꾸기] 버튼이 나와요. 한 번 누르면 예약과 화면에 그대로 들어가요.", tgScreenKb("go", m.id));
   }
   if (act === "ty") {
     const v = cache().get("tg_link_" + chat);
