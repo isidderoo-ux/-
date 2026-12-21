@@ -969,10 +969,11 @@
       const t = S.tg || { on: false, users: [] };
       const how = `<ol>
         <li>텔레그램에서 <b>@BotFather</b> → <code>/newbot</code> → 봇 이름을 정하고 <b>토큰</b>을 받습니다.</li>
-        <li>Apps Script 편집기에서 <code>TELEGRAM_TOKEN</code> 에 토큰을 넣고 저장 → 함수 <b>setupTelegram</b> 을 [실행]합니다. (토큰은 GitHub에 올리지 마세요)</li>
+        <li>Apps Script 편집기에서 <code>TELEGRAM_TOKEN</code> 에 토큰을 넣고, <code>appsscript.json</code> 의 oauthScopes 에 <code>"https://www.googleapis.com/auth/script.scriptapp"</code> 를 추가해 저장 → 함수 <b>setupTelegram</b> 을 [실행]하고 권한을 승인합니다. (토큰은 GitHub에 올리지 마세요)</li>
         <li>내 봇 채팅에 <code>/login 관리자번호</code> 를 보내면 등록됩니다. 여러 명 등록할 수 있어요.</li>
       </ol>
       <div class="note">· 사진·영상(20MB까지)을 봇에게 보내면 미디어에 추가되고 "어느 화면에 띄울까요?" 버튼이 나와요. 큰 영상은 드라이브 공유 링크를 보내세요.<br>
+      · 봇 답장은 송출 화면이나 관리 페이지가 켜져 있으면 몇 초(약 8초) 안에, 다 꺼져 있으면 1분 안에 와요.<br>
       · 화면 상태 보기, 화면 끄기, 새로 고침도 버튼으로 할 수 있고, 채팅 아래 <b>[관리]</b> 버튼은 이 관리 페이지를 텔레그램 안에서 열어요(번호 입력 없이).</div>`;
       if (!t.on) { $("tgBox").innerHTML = `<div class="note" style="margin-bottom:6px">아직 연결 안 됨</div>` + how; return; }
       $("tgBox").innerHTML = `<div style="margin-bottom:8px">✅ 연결됨${t.bot ? ` — <a href="https://t.me/${sgEsc(t.bot)}" target="_blank" rel="noopener">@${sgEsc(t.bot)}</a>` : ""}</div>
