@@ -314,6 +314,8 @@ function applyShow(st, ids, show) {
 //   - 송출 화면이 5초마다 물어볼 때(또는 관리 페이지가 열려 있을 때) 1분에 한 번 확인합니다.
 //   - PC가 꺼져 있다 켜져도 지난 24시간 안에 놓친 예약은 시간 순서대로 적용돼서, 지금 나와야 할 화면이 나옵니다.
 //   - 예약 뒤에 관리 페이지에서 직접 송출하면 다음 예약 시각까지는 직접 보낸 내용이 유지됩니다.
+//   - 끝나는 시각(end)이 있으면 그 시각에 예약 전에 나오던 화면으로 되돌립니다.
+//     (그사이 직접 다른 걸 보낸 화면은 그대로 둡니다)
 // ---------------------------------------------------------------------
 function nowParts(msAgo) {
   const dt = new Date(Date.now() - (msAgo || 0));
@@ -325,11 +327,11 @@ function nowParts(msAgo) {
 }
 
 /** 이 예약이 지금(now) 이전에 마지막으로 돌아왔어야 할 시각 "yyyy-MM-dd HH:mm" (24시간 안, 없으면 "") */
-function lastOccurrence(sc, nowStr) {
+function lastOccurrence(sc, nowStr, time) {
   for (let k = 0; k <= 1; k++) {
     const p = nowParts(k * 86400000);
     const ok = sc.date ? sc.date === p.date : (sc.days || []).indexOf(p.dow) >= 0;
-    const occ = p.date + " " + sc.time;
+    const occ = p.date + " " + (time || sc.time);
     if (ok && occ <= nowStr) return occ;
   }
   return "";
@@ -351,9 +353,8 @@ function runDueSchedules() {
     st = getState();
     const list = dueList(st, nowStr);
     list.forEach((x) => {
-      const ids = screenIds(st, { screens: x.sc.screens });
-      if (ids.length) applyShow(st, ids, x.sc.show);
-      x.sc.last = x.occ;
+      if (x.end) { endSched(st, x.sc); x.sc.lastEnd = x.occ; }
+      else { startSched(st, x.sc); x.sc.last = x.occ; }
     });
     if (list.length) saveState(st);
   } finally {
@@ -362,11 +363,51 @@ function runDueSchedules() {
 }
 
 function dueList(st, nowStr) {
-  return (st.schedules || [])
-    .filter((sc) => sc.on)
-    .map((sc) => ({ sc: sc, occ: lastOccurrence(sc, nowStr) }))
-    .filter((x) => x.occ && x.occ > (x.sc.last || "") && x.occ >= (x.sc.from || ""))
-    .sort((a, b) => (a.occ < b.occ ? -1 : 1)); // 오래된 것부터 → 가장 최근 예약이 마지막에 덮어씀
+  const out = [];
+  (st.schedules || []).filter((sc) => sc.on).forEach((sc) => {
+    const occ = lastOccurrence(sc, nowStr);
+    if (occ && occ > (sc.last || "") && occ >= (sc.from || "")) out.push({ sc: sc, occ: occ, end: false });
+    if (sc.end) {
+      const e = lastOccurrence(sc, nowStr, sc.end);
+      if (e && e > (sc.lastEnd || "") && e >= (sc.from || "")) out.push({ sc: sc, occ: e, end: true });
+    }
+  });
+  // 오래된 것부터 → 가장 최근 예약이 마지막에 덮어씀. 같은 시각이면 끝나는 예약 먼저
+  return out.sort((a, b) => (a.occ < b.occ ? -1 : a.occ > b.occ ? 1 : (b.end ? 1 : 0) - (a.end ? 1 : 0)));
+}
+
+/** 화면에 지금 나오는 내용 (끝나는 시각에 되돌릴 용도) */
+function snapShow(a) {
+  a = a || {};
+  return { layout: LAYOUT_ZONES[a.layout] ? a.layout : "full", zones: JSON.parse(JSON.stringify(zonesOf(a))), fit: a.fit === "cover" ? "cover" : "contain", sound: !!a.sound, off: !!a.off };
+}
+
+/** 예약 시작: 끝나는 시각이 있으면 원래 화면을 기억해 두고 송출 */
+function startSched(st, sc) {
+  const ids = screenIds(st, { screens: sc.screens });
+  if (!ids.length) return;
+  if (sc.end) {
+    sc.prev = sc.prev || {};
+    sc.revs = sc.revs || {};
+    ids.forEach((id) => {
+      const a = st.assign[id];
+      const mine = a && sc.revs[id] && a.rev === sc.revs[id]; // 이미 이 예약 내용이 나오는 중이면 원래 화면을 덮어쓰지 않음
+      if (!mine) sc.prev[id] = snapShow(a);
+    });
+  }
+  applyShow(st, ids, sc.show);
+  if (sc.end) ids.forEach((id) => (sc.revs[id] = st.assign[id].rev));
+}
+
+/** 예약 끝: 아직 이 예약 내용이 나오는 화면만 원래대로 */
+function endSched(st, sc) {
+  const revs = sc.revs || {}, prev = sc.prev || {};
+  Object.keys(revs).forEach((id) => {
+    const a = st.assign[id];
+    if (a && a.rev === revs[id] && prev[id]) applyShow(st, [id], prev[id]);
+  });
+  sc.revs = {};
+  sc.prev = {};
 }
 
 function saveSchedule(d) {
@@ -379,6 +420,8 @@ function saveSchedule(d) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(d.date || "")) ? String(d.date) : "";
   const days = date ? [] : (Array.isArray(d.days) ? d.days : []).map(Number).filter((x, i, a) => x >= 0 && x <= 6 && a.indexOf(x) === i).sort();
   if (!date && !days.length) return { ok: false, error: "days" };
+  const end = String(d.end || "");
+  if (end && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(end) || end <= time)) return { ok: false, error: "end" };
   const show = cleanShow(st, d);
   if (!show.off && !show.zones.some((z) => z.items.length)) return { ok: false, error: "empty" };
   const p = nowParts();
@@ -392,13 +435,21 @@ function saveSchedule(d) {
     name: safe(d.name, 40),
     screens: ids,
     time: time,
+    end: end,
     days: days,
     date: date,
     show: show,
     on: d.on !== false,
     from: p.date + " " + p.time, // 저장한 뒤부터 돌아오는 시각만 (저장하자마자 지난 시각이 적용되지 않게)
     last: "",
+    lastEnd: "",
   });
+  // 끝나는 시각이 있고 지금이 그 시간 안이면 바로 시작 (예: 10시에 "09:00~14:00" 저장 → 곧바로 적용)
+  const today = date ? date === p.date : days.indexOf(p.dow) >= 0;
+  const inWin = !!end && sc.on && today && time <= p.time && p.time < end;
+  if (inWin) sc.from = p.date + " " + time;
+  else endSched(st, sc); // 진행 중이던 예약을 끄거나 시간 밖으로 고치면 원래 화면으로
+  cache().remove("sg_schedmin"); // 다음 확인 때 바로 반영
   st.schedules.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
   saveState(st);
   return adminState();
@@ -406,6 +457,8 @@ function saveSchedule(d) {
 
 function deleteSchedule(d) {
   const st = getState();
+  const sc = (st.schedules || []).filter((x) => x.id === String(d.id))[0];
+  if (sc) endSched(st, sc); // 진행 중이던 예약이면 원래 화면으로
   st.schedules = (st.schedules || []).filter((x) => x.id !== String(d.id));
   saveState(st);
   return adminState();
@@ -418,7 +471,7 @@ function runSchedule(d) {
   if (!sc) return { ok: false, error: "nosched" };
   const ids = screenIds(st, { screens: sc.screens });
   if (!ids.length) return { ok: false, error: "noscreen" };
-  applyShow(st, ids, sc.show);
+  startSched(st, sc);
   saveState(st);
   return adminState();
 }
