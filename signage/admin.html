@@ -848,12 +848,13 @@
       $("mediaGrid").innerHTML = S.media.map((m) => {
         const used = usedBy(m.id);
         return `<div class="mcard" data-id="${m.id}">
-          <div class="th">${thumbHtml(m)}<span class="tag">${SG_TYPE_LABEL[m.type]}${m.win ? " · 별도 창" : ""}</span></div>
+          <div class="th">${thumbHtml(m)}<span class="tag">${S.slot === m.id ? "⭐ QR 자리 · " : ""}${SG_TYPE_LABEL[m.type]}${m.win ? " · 별도 창" : ""}</span></div>
           <div class="mn" title="${sgEsc(m.name)}">${sgEsc(m.name)}</div>
           <div class="note" style="margin:0 3px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${used.length ? "▶ " + sgEsc(used.join(", ")) : "&nbsp;"}</div>
           <div class="ma">
             <button class="btn sm" data-act="ren">이름</button>
             ${m.type === "image" || m.type === "video" ? `<button class="btn sm" data-act="rep" title="새 파일로 바꾸기 — 이 미디어를 틀던 화면과 예약에 그대로 반영돼요 (예: 매주 바뀌는 QR)">교체</button>` : ""}
+            ${m.type === "image" ? `<button class="btn sm${S.slot === m.id ? " acc" : ""}" data-act="slot" title="QR 자리로 정하면, 새 사진을 올릴 때 이 미디어를 바꿀지 바로 물어봐요. 텔레그램 봇에도 [⭐ QR 자리 바꾸기] 버튼이 나와요.">QR 자리${S.slot === m.id ? " ⭐" : ""}</button>` : ""}
             ${m.type === "web" ? `<button class="btn sm${m.win ? " acc" : ""}" data-act="win" title="로그인이 필요한 사이트는 켜세요. 화면 안에 끼우지 않고 별도 크롬 창으로 띄워서 로그인이 유지돼요.">별도 창${m.win ? " ✓" : ""}</button>` : ""}
             <a class="btn sm" href="${sgEsc(m.url)}" target="_blank" rel="noopener" style="text-decoration:none">열기</a>
             <button class="btn sm danger" data-act="del">삭제</button>
@@ -865,6 +866,10 @@
         if (b.dataset.act === "rep") {
           repTarget = id;
           $("fileRep").click();
+        } else if (b.dataset.act === "slot") {
+          const on = S.slot !== id;
+          await call({ action: "setSlot", id: on ? id : "" });
+          toast(on ? `"${m.name}" 을(를) QR 자리로 정했어요. 새 사진을 올리면 바꿀지 물어봐요.` : "QR 자리를 풀었어요", 5000);
         } else if (b.dataset.act === "win") {
           await call({ action: "updateMedia", id, win: !m.win });
           toast(!m.win ? "별도 창으로 띄워요 (로그인 유지)" : "화면 안에 넣어서 띄워요");
@@ -919,6 +924,9 @@
             const base = f.name.replace(/\.[^.]+$/, "");
             const same = S.media.find((m) => (m.type === "image" || m.type === "video") && m.name === base);
             if (same && confirm(`"${base}" 이(가) 이미 있어요.\n새 파일로 교체할까요? (틀고 있는 화면·예약에 그대로 반영)\n\n취소를 누르면 따로 추가해요.`)) rep = same.id;
+            // QR 자리가 정해져 있으면 사진 한 장 올릴 때 그 자리를 바꿀지 물어봄
+            const slot = !same && files.length === 1 && /^image\//.test(f.type) ? mediaById(S.slot) : null;
+            if (slot && confirm(`QR 자리 "${slot.name}" 을(를) 이 사진으로 바꿀까요?\n(틀고 있는 화면·예약에 그대로 반영)\n\n취소를 누르면 새 미디어로 따로 추가해요.`)) rep = slot.id;
           }
           const target = rep ? mediaById(rep) : null;
           const head = `${target ? "교체하는 중" : "올리는 중"} (${i + 1}/${files.length}) ${target ? target.name : f.name}`;
