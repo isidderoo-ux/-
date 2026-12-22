@@ -5,7 +5,8 @@
 import { THREE, registerRace, signTex, numTex, mat, rnd, V, makeStick, makePuffs } from "./mode3d-engine.js?v=20261217rb";
 import { sunDir, addSky, addSun, canvasTex, normalTex, bumpy, grassMaterial, makeStand, shadows } from "./mode3d-hq.js?v=20261217rb";
 
-const PL = 60, LW = 3, PW = LW * 7 + 2, DEPTH = 3, M = 3.0;   // 풀 길이·레인 폭·풀 폭·깊이·벽 여유
+const PL = 60, LW = 3, DEPTH = 3, M = 3.0;   // 풀 길이·레인 폭·깊이·벽 여유
+let PW = LW * 7 + 2;                         // 풀 폭: 레인 수에 맞춰 build 에서 다시 정해요
 const zOf = (i) => (i - (N - 1) / 2) * LW;
 // 진행률 → 엉덩이 x, 방향(+1 갈 때, -1 올 때)
 function swimX(p) {
@@ -16,6 +17,7 @@ function swimX(p) {
 // ---------------------------------------------------------------- 수영장
 const SUN = sunDir(46, 200);   // 관중석 반대편(-z) 카메라 뒤에서 비추도록
 function build(scene, camera, renderer, quality) {
+  PW = LW * N + 2;
   addSky(scene, renderer, SUN, { at: [PL / 2, 0, 0], fog: [0xaec4da, 300, 1100] });
   const sun = addSun(scene, SUN, { half: [36, 26], high: quality.high });
 
@@ -27,7 +29,7 @@ function build(scene, camera, renderer, quality) {
     for (let x = 0; x < w; x += 16) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
     for (let y = 0; y < h; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
     g.fillStyle = "#1e3a8a";
-    for (let k = 0; k < 7; k++) {
+    for (let k = 0; k < N; k++) {
       const y = h * (1 + k * LW + LW / 2) / PW;
       g.fillRect(w * 0.06, y - 10, w * 0.88, 20);
       g.fillRect(w * 0.06 - 6, y - 40, 12, 80); g.fillRect(w * 0.94 - 6, y - 40, 12, 80);
@@ -72,7 +74,7 @@ function build(scene, camera, renderer, quality) {
 
   // 레인 로프 (벽 근처 빨강, 가운데 파랑·흰색)
   const floats = [], step = 0.55;
-  for (let k = 0; k <= 7; k++) for (let x = 0.3; x < PL; x += step) floats.push([x, k * LW - PW / 2 + 1, x < 5 || x > PL - 5 ? 0 : Math.floor(x / step) % 2 ? 1 : 2]);
+  for (let k = 0; k <= N; k++) for (let x = 0.3; x < PL; x += step) floats.push([x, k * LW - PW / 2 + 1, x < 5 || x > PL - 5 ? 0 : Math.floor(x / step) % 2 ? 1 : 2]);
   const fl = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 12, 8), new THREE.MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 1 }), floats.length);
   const fc = [new THREE.Color("#ef4444"), new THREE.Color("#2563eb"), new THREE.Color("#ffffff")], m4 = new THREE.Matrix4();
   floats.forEach(([x, z, c], k) => { m4.makeScale(1.4, 1, 1); m4.setPosition(x, 0.05, z); fl.setMatrixAt(k, m4); fl.setColorAt(k, fc[c]); });

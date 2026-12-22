@@ -70,7 +70,7 @@ function build(scene, camera, renderer, quality) {
     g.fillStyle = gr; g.fillRect(a, 0, b - a, h);
     for (let k = 0; k < 120; k++) { g.strokeStyle = `rgba(255,255,255,${rnd(.2, .6)})`; g.lineWidth = rnd(1, 3); const x = rnd(a, b); g.beginPath(); g.moveTo(x, rnd(0, h)); g.lineTo(x + rnd(-6, 6), rnd(0, h)); g.stroke(); }
     g.fillStyle = "rgba(37,99,235,.35)";
-    for (let k = 0; k <= 7; k++) { const o = (k - 3.5) * LW; g.fillRect(a + (o + HALF) / (2 * HALF) * (b - a) - 1.5, 0, 3, h); }
+    for (let k = 0; k <= N; k++) { const o = (k - N / 2) * LW; g.fillRect(a + (o + HALF) / (2 * HALF) * (b - a) - 1.5, 0, 3, h); }
     g.fillStyle = "rgba(14,165,233,.5)"; g.fillRect(a - 4, 0, 8, h); g.fillRect(b - 4, 0, 8, h);
   });
   iceTex.wrapT = THREE.RepeatWrapping;

@@ -3,7 +3,8 @@
 // =====================================================================
 //  모드 1: 달리기 — 그리기
 // =====================================================================
-const TRACK_TOP = 205, LANE_H = 122, START_X = 200, FINISH_X = 1760;
+const TRACK_TOP = 205, START_X = 200, FINISH_X = 1760;
+let LANE_H = 122; // 후보가 많으면 화면 안에 들어가게 줄여요 (start 에서)
 const laneY = (i) => TRACK_TOP + LANE_H * i + LANE_H * 0.9; // 발 위치
 const posX = (p) => START_X + (FINISH_X - START_X) * p;
 
@@ -130,6 +131,7 @@ let st = null;
 const dust = [];
 
 function start(votes, final) {
+  LANE_H = Math.min(122, Math.floor((H - TRACK_TOP - 20) / N));
   const plan = makePlan(votes);
   st = {
     plan, votes, final, phase: "count", t: -3.2, dt: 0, last: performance.now(),
