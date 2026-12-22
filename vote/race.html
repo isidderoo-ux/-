@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>사연 결과 발표</title>
   <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
-  <script src="data.js?v=20261222e8"></script>
+  <script src="data.js?v=20261222m10"></script>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #111827; font-family: "Jua", system-ui, sans-serif; color: #fff; }
     canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -106,6 +106,10 @@
     .rest .row.in { opacity: 1; transform: none; }
     .rest img { width: 4.2vw; height: 4.2vw; border-radius: 50%; border: .3vw solid var(--c); object-fit: cover; background: #fff; }
     .rest .rk { font-size: 2vw; } .rest .nm { font-size: 1.5vw; } .rest .vt { font-size: 1.1vw; opacity: .8; }
+    .rest .rk, .rest .vt { white-space: nowrap; }
+    /* 9~10명이면 아래 줄 카드가 7개라 조금 작게 */
+    .rest.many { gap: .6vw; } .rest.many .row { padding: .4vw 1vw .4vw .4vw; gap: .5vw; }
+    .rest.many img { width: 3.4vw; height: 3.4vw; } .rest.many .rk { font-size: 1.6vw; } .rest.many .nm { font-size: 1.25vw; } .rest.many .vt { font-size: .95vw; }
     .again { position: fixed; right: 1.2vw; bottom: 1.2vw; z-index: 25; display: none; gap: 8px; }
     .again button { border: 0; border-radius: 999px; padding: 8px 16px; font-size: 15px; background: rgba(255,255,255,.18); color: #fff; }
     .again.show { display: flex; }
@@ -180,7 +184,7 @@
       <label class="frow">만들기 코드 <input id="ntCode" type="password" autocomplete="off" placeholder="관리자에게 받은 코드" /></label>
       <label class="frow">주제 비번 (4글자 이상) <input id="ntPin" type="password" autocomplete="new-password" placeholder="이 주제를 관리할 때 쓸 비번" /></label>
       <label class="frow">주제 비번 확인 <input id="ntPin2" type="password" autocomplete="new-password" /></label>
-      <label class="frow">후보 수 <select id="ntCount"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option selected>8</option></select></label>
+      <label class="frow">후보 수 <select id="ntCount"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option selected>8</option><option>9</option><option>10</option></select></label>
       <div class="ebtns"><button id="ntCancel">취소</button><button class="ok" id="ntSave">만들기</button></div>
     </div>
   </div>
@@ -270,6 +274,7 @@ const faceURL = (i) => faces[i].toDataURL("image/jpeg", .9);
 
 function renderSlots() {
   const box = $("faces"); box.innerHTML = "";
+  box.style.gridTemplateColumns = `repeat(${N > 8 ? 5 : 8}, 1fr)`; // 9~10명은 5칸씩 두 줄
   STORIES.forEach((s, i) => {
     const el = document.createElement("div");
     el.className = "slot"; el.style.setProperty("--c", s.color);
@@ -454,33 +459,46 @@ $("resetBtn").onclick = async () => {
   finally { btn.disabled = false; }
 };
 // ---------- 사연 수정 (관리자 번호 필요) ----------
-$("editBtn").onclick = () => {
-  if (!VOTE_URL) return alert("data.js 의 VOTE_URL 이 비어 있어요.");
-  if (!$("pin").value.trim()) { $("pin").focus(); return alert(`먼저 ${PIN_EUL} 입력해 주세요.`); }
-  $("editTitle").textContent = TOPIC ? "✏️ 주제·후보 수정" : "✏️ 사연 수정";
-  $("editRows").innerHTML = (TOPIC ? `
-    <div class="tfields">
-      <label class="frow">주제 제목 <input id="eTopicTitle" maxlength="40" value="${esc(EVENT_TITLE)}" /></label>
-      <label class="frow">안내 문구 (선택) <input id="eTopicSub" maxlength="80" value="${esc(topicInfo?.sub || "")}" placeholder="비우면 기본 문구" /></label>
-    </div>` : "") + STORIES.map((s) => `
+const editRowHTML = (s) => `
     <div class="erow" data-id="${s.id}">
       <div class="no" style="background:${s.color}">${s.id}</div>
       <input class="e-name" maxlength="20" placeholder="이름 (캐릭터 이름표)" value="${esc(s.name)}" />
       <input class="e-title" maxlength="40" placeholder="${TOPIC ? "제목 (선택)" : "사연 제목"}" value="${esc(s.title)}" />
       <div></div><textarea class="e-text" maxlength="1500" placeholder="${TOPIC ? "소개 (선택, 투표 화면에 보여요)" : "사연 내용 (투표 화면에 보여요)"}">${esc(s.text)}</textarea>
-    </div>`).join("");
+    </div>`;
+const readEditRows = () => [...document.querySelectorAll("#editRows .erow")].map((r) => ({
+  id: Number(r.dataset.id),
+  name: r.querySelector(".e-name").value.trim(),
+  title: r.querySelector(".e-title").value.trim(),
+  text: r.querySelector(".e-text").value.trim(),
+}));
+// 인원 수를 바꾸면 줄을 늘리거나 줄여요 (이미 쓴 내용은 그대로)
+function renderEditRows(n, typed) {
+  const list = Array.from({ length: n }, (_, i) => typed[i] || STORIES[i] || { id: i + 1, name: "", title: "", text: "" });
+  $("erows").innerHTML = list.map((s, i) => editRowHTML({ ...s, id: i + 1, color: COLORS[i % COLORS.length] })).join("");
+}
+$("editBtn").onclick = () => {
+  if (!VOTE_URL) return alert("data.js 의 VOTE_URL 이 비어 있어요.");
+  if (!$("pin").value.trim()) { $("pin").focus(); return alert(`먼저 ${PIN_EUL} 입력해 주세요.`); }
+  $("editTitle").textContent = TOPIC ? "✏️ 주제·후보 수정" : "✏️ 사연 수정";
+  const opts = Array.from({ length: MAX_COUNT - 1 }, (_, i) => `<option value="${i + 2}">${i + 2}명</option>`).join("");
+  $("editRows").innerHTML = `
+    <div class="tfields">
+      ${TOPIC ? `<label class="frow">주제 제목 <input id="eTopicTitle" maxlength="40" value="${esc(EVENT_TITLE)}" /></label>
+      <label class="frow">안내 문구 (선택) <input id="eTopicSub" maxlength="80" value="${esc(topicInfo?.sub || "")}" placeholder="비우면 기본 문구" /></label>` : ""}
+      <label class="frow">인원 수 (2~${MAX_COUNT}명) <select id="eCount">${opts}</select></label>
+    </div><div id="erows"></div>`;
+  $("eCount").value = String(N);
+  renderEditRows(N, []);
+  $("eCount").onchange = () => renderEditRows(Number($("eCount").value), readEditRows());
   $("edit").classList.add("show");
   $("edit").scrollTop = 0;
 };
 $("editCancel").onclick = () => $("edit").classList.remove("show");
 $("editSave").onclick = async () => {
-  const stories = [...document.querySelectorAll("#editRows .erow")].map((r) => ({
-    id: Number(r.dataset.id),
-    name: r.querySelector(".e-name").value.trim(),
-    title: r.querySelector(".e-title").value.trim(),
-    text: r.querySelector(".e-text").value.trim(),
-  }));
-  const body = { action: "saveStories", pin: $("pin").value.trim(), stories };
+  const stories = readEditRows();
+  const count = stories.length, countChanged = count !== N;
+  const body = { action: "saveStories", pin: $("pin").value.trim(), stories, count };
   if (TOPIC) {
     body.title = $("eTopicTitle").value.trim();
     body.sub = $("eTopicSub").value.trim();
@@ -491,6 +509,7 @@ $("editSave").onclick = async () => {
     const empty = stories.find((s) => !s.name || !s.title);
     if (empty) return alert(`${empty.id}번 사연의 이름과 제목을 채워주세요.`);
   }
+  if (countChanged && !confirm(`인원 수를 ${N}명 → ${count}명으로 바꿀까요?` + (count < N ? `\n빠지는 ${count + 1}~${N}번이 받은 표는 세지 않아요.` : "") + "\n저장하면 화면을 새로 불러와요.")) return;
   const btn = $("editSave");
   btn.disabled = true; btn.textContent = "저장 중…";
   try {
@@ -500,6 +519,15 @@ $("editSave").onclick = async () => {
         : out.error === "unknown" ? "Apps Script 가 예전 버전이에요. 새 코드를 붙여넣고 [배포 관리 > 수정 > 새 버전]으로 다시 배포해 주세요."
         : out.error === "notopic" ? "이 주제가 서버에 없어요. 삭제된 주제인지 확인해 주세요."
         : "저장 실패: " + out.error);
+      return;
+    }
+    if (countChanged) {
+      // 인원 수가 바뀌면 3D 경기장도 새로 만들어야 해서 화면을 다시 불러와요
+      if (!TOPIC) localStorage.setItem("vote.count", String(count));
+      if (out.topic) applyTopic(out.topic);
+      try { localStorage.setItem(topicKey("vote.stories"), JSON.stringify(out.stories || stories)); } catch (e) {}
+      alert(`저장했어요! 인원 수: ${count}명`);
+      location.reload();
       return;
     }
     if (out.topic) { applyTopic(out.topic); renderHead(); loadTopics(); }
@@ -518,9 +546,11 @@ $("editSave").onclick = async () => {
 async function loadStories() {
   if (!VOTE_URL) return null;
   try {
-    const st = await voteApi({ action: "status" });
+    const st = await Promise.race([voteApi({ action: "status" }), sleep(6000).then(() => null)]);
+    if (!st) return null;
     if (!st.ok) return st;
     if (st.topic) applyTopic(st.topic);
+    else if (!TOPIC) applyCount(st.count);
     if (st.stories && applyStories(st.stories)) cacheStories();
     return st;
   } catch (e) { return null; }
@@ -757,6 +787,7 @@ function showResult() {
     pod.appendChild(el);
   });
   const rest = $("rest"); rest.innerHTML = "";
+  rest.classList.toggle("many", final.length - 3 > 5);
   final.slice(3).forEach((i) => {
     const el = document.createElement("div");
     el.className = "row"; el.style.setProperty("--c", STORIES[i].color);
@@ -856,20 +887,20 @@ function renderModes() {
   }
 }
 </script>
-<script src="mode-run.js?v=20261222e8"></script>
-<script type="module" src="mode-kart3d.js?v=20261222e8"></script>
-<script type="module" src="mode-run3d.js?v=20261222e8"></script>
-<script type="module" src="mode-rocket3d.js?v=20261222e8"></script>
-<script type="module" src="mode-horse3d.js?v=20261222e8"></script>
-<script type="module" src="mode-swim3d.js?v=20261222e8"></script>
-<script type="module" src="mode-sled3d.js?v=20261222e8"></script>
+<script src="mode-run.js?v=20261222m10"></script>
+<script type="module" src="mode-kart3d.js?v=20261222m10"></script>
+<script type="module" src="mode-run3d.js?v=20261222m10"></script>
+<script type="module" src="mode-rocket3d.js?v=20261222m10"></script>
+<script type="module" src="mode-horse3d.js?v=20261222m10"></script>
+<script type="module" src="mode-swim3d.js?v=20261222m10"></script>
+<script type="module" src="mode-sled3d.js?v=20261222m10"></script>
 <script>
 (async () => {
   renderModes();
   renderHead();
   drawIdle();
   // 주제 화면은 후보 수·이름을 서버에서 먼저 받아야 해요 (기본 주제는 뒤에서 조용히 갱신)
-  const first = TOPIC ? await loadStories() : null;
+  const first = await loadStories(); // 인원 수·이름을 먼저 받아요 (최대 6초)
   if (TOPIC && first && first.error === "notopic") {
     $("setupTitle").textContent = "🤔 없는 주제예요";
     $("startReal").disabled = true;
@@ -883,7 +914,6 @@ function renderModes() {
   renderSlots();
   pollStats();
   loadTopics();
-  if (!TOPIC) loadStories().then((st) => { if (st && st.ok) renderSlots(); });
   if (location.hash === "#edit") { history.replaceState(null, "", location.pathname + location.search); if (STORIES.length) $("editBtn").onclick(); }
 })();
 </script>

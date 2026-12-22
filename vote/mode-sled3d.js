@@ -5,7 +5,8 @@
 import { THREE, registerRace, canvasTex, signTex, mat, rnd, V, makeStick, cheer, makePuffs } from "./mode3d-engine.js?v=20261217rb";
 import { sunDir, addSky, addSun, bumpy, makePeople, shadows } from "./mode3d-hq.js?v=20261217rb";
 
-const LW = 2.8, HALF = 13.5, WALL = 17, S0 = 0.035, S1 = 0.95, NS = 700;
+let LW = 2.8; // 레인 폭: 인원이 많으면 코스 안에 들어가게 build 에서 줄여요
+const HALF = 13.5, WALL = 17, S0 = 0.035, S1 = 0.95, NS = 700;
 const CTRL = [[-30, 132, 0], [0, 128, 0], [60, 116, 12], [120, 100, -26], [180, 84, 16], [240, 68, -22], [300, 50, 20], [360, 33, -12], [420, 18, 12], [480, 7, 0], [530, 2, 0], [580, 0, 0]];
 const laneO = (i) => (i - (N - 1) / 2) * LW;
 let SM = null;   // 코스 샘플: 위치, 진행 방향, 옆(기울어진), 위(기울어진)
@@ -58,6 +59,7 @@ function terrainY(x, z) {
 // ---------------------------------------------------------------- 눈 덮인 산
 const SUN = sunDir(36, -60);   // 산 위쪽(-x)에서 비스듬히: 눈 언덕에 긴 그림자
 function build(scene, camera, renderer, quality) {
+  LW = Math.min(2.8, 24 / N);
   SM = buildSamples();
   addSky(scene, renderer, SUN, { at: [280, 0, 0], fog: [0xc3d3e4, 260, 1000] });
   const sun = addSun(scene, SUN, { half: [48, 36], dist: 220, far: 460, high: quality.high, hemi: [0xe0f2fe, 0x8aa0b8, 0.5], intensity: 3.6 });

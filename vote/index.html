@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex" />
   <title>사연 투표</title>
   <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
-  <script src="data.js?v=20261222e8"></script>
+  <script src="data.js?v=20261222m10"></script>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; background: #fff7ed; font-family: system-ui, -apple-system, sans-serif; color: #1f2937; -webkit-tap-highlight-color: transparent; }
@@ -171,6 +171,7 @@
         renderHead();
         if (fresh) renderList();
       }
+      if (!TOPIC && applyCount(st.count)) renderList(); // 기본 주제 인원 수가 바뀌었으면
       // 관리자가 결과 화면에서 고친 최신 사연 반영
       if (st.stories) {
         try { localStorage.setItem(topicKey("vote.stories"), JSON.stringify(st.stories)); } catch (e) {}

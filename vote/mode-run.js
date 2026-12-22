@@ -108,7 +108,7 @@ function drawHUD(st) {
   ctx.fillStyle = STORIES[lead].color; roundRect(ctx, 330, 34, Math.max(18, 1260 * pr), 18, 9); ctx.fill();
 
   // 순위 띠
-  const x0 = 330, gap = 180, y = 135;
+  const x0 = 330, gap = Math.min(180, 1500 / N), y = 135; // 인원이 많으면 간격을 좁혀요
   ctx.font = "24px Jua"; ctx.textAlign = "center";
   for (let i = 0; i < N; i++) {
     const target = st.order.indexOf(i);
@@ -118,7 +118,7 @@ function drawHUD(st) {
     ctx.fillStyle = STORIES[i].color; ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.fill();
     ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip(); ctx.drawImage(faces[i], x - r, y - r, r * 2, r * 2); ctx.restore();
     ctx.fillStyle = "#fde047"; ctx.font = "28px Jua"; ctx.fillText(target + 1 + "위", x + 62, y - 14);
-    ctx.fillStyle = "#fff"; ctx.font = "20px Jua"; ctx.fillText(STORIES[i].name, x + 62, y + 18, 90);
+    ctx.fillStyle = "#fff"; ctx.font = "20px Jua"; ctx.fillText(STORIES[i].name, x + 62, y + 18, Math.min(90, gap - 66));
   }
   ctx.font = "30px Jua"; ctx.textAlign = "left"; ctx.fillStyle = "#fde047"; ctx.fillText("실시간", 200, y - 16);
   ctx.fillText("순위", 200, y + 20);

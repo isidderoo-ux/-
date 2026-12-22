@@ -33,7 +33,8 @@ const ADMIN_PIN = "0000"; // ★ 꼭 바꾸세요 (나만 아는 마스터 키)
 const CREATE_CODE = "1111"; // ★ 꼭 바꾸세요 (다른 사람에게 알려주는 주제 만들기 코드)
 const VOTE_SHEET = "투표";
 const VOTE_HEADERS = ["시간", "사연번호", "기기ID", "회차"];
-const STORY_COUNT = 8; // 기본 주제의 사연 수
+const STORY_COUNT = 8; // 기본 주제의 처음 사연 수 (결과 화면 [✏️ 사연 수정]에서 2~10명으로 바꿀 수 있어요)
+const MAX_COUNT = 10;
 const STORY_SHEET = "사연";
 const STORY_HEADERS = ["번호", "이름", "제목", "내용"];
 const MAX_TOPICS = 30;
@@ -68,13 +69,14 @@ function topics() {
 function saveTopicList(list) { props().setProperty("topics", JSON.stringify(list)); }
 function topicOf(d) {
   const id = String(d.topic || "");
-  if (!id) return { id: "", count: STORY_COUNT };
+  if (!id) return { id: "", count: Number(props().getProperty("count")) || STORY_COUNT };
   if (!/^[a-z0-9]{1,12}$/.test(id)) return null;
   return topics().filter((x) => x.id === id)[0] || null;
 }
 const sfx = (t) => (t.id ? "_" + t.id : "");
 function round(t) { return Number(props().getProperty("round" + sfx(t)) || "1"); }
 function isOpen(t) { return props().getProperty("closed" + sfx(t)) !== "1"; }
+const validCount = (n) => n >= 2 && n <= MAX_COUNT && n % 1 === 0;
 const pinOk = (d) => String(d.pin || "") === ADMIN_PIN;
 /** 이 주제를 관리할 수 있나: 관리자 번호(전체) 또는 그 주제의 비번 */
 function canManage(t, d) {
@@ -93,7 +95,7 @@ function createTopic(d) {
   if (code !== CREATE_CODE && code !== ADMIN_PIN) return { ok: false, error: "code" };
   const title = safeText(d.title, 40), sub = safeText(d.sub, 80), count = Number(d.count);
   const topicPin = String(d.topicPin || "");
-  if (!title || !(count >= 2 && count <= 8 && count % 1 === 0)) return { ok: false, error: "invalid" };
+  if (!title || !validCount(count)) return { ok: false, error: "invalid" };
   if (topicPin.length < 4 || topicPin.length > 30) return { ok: false, error: "topicPin" };
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return { ok: false, error: "busy" };
@@ -132,7 +134,7 @@ function deleteTopic(t, d) {
 }
 
 function status(t) {
-  const out = { ok: true, open: isOpen(t), round: round(t), stories: readStories(t) };
+  const out = { ok: true, open: isOpen(t), round: round(t), count: t.count, stories: readStories(t) };
   if (t.id) out.topic = pub(t);
   return out;
 }
@@ -156,12 +158,14 @@ function readStories(t) {
   return list;
 }
 
-/** 결과 화면에서 사연 저장 (관리자 번호 필요). 새 주제는 주제 제목·안내 문구도 함께 */
+/** 결과 화면에서 사연 저장 (관리자 번호 필요). 인원 수(count)를 바꾸거나, 새 주제는 제목·안내 문구도 함께 */
 function saveStories(t, d) {
   if (!canManage(t, d)) return { ok: false, error: "pin" };
   const list = Array.isArray(d.stories) ? d.stories : [];
+  const count = d.count === undefined ? t.count : Number(d.count);
+  if (!validCount(count)) return { ok: false, error: "invalid" };
   const rows = [];
-  for (let i = 1; i <= t.count; i++) {
+  for (let i = 1; i <= count; i++) {
     const s = list.filter((x) => Number(x && x.id) === i)[0];
     if (!s) return { ok: false, error: "invalid" };
     rows.push([i, safeText(s.name, 20), safeText(s.title, 40), safeText(s.text, 1500)]);
@@ -172,17 +176,24 @@ function saveStories(t, d) {
     const sheet = getStorySheet(t);
     if (sheet.getLastRow() > 1) sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).clearContent();
     sheet.getRange(2, 1, rows.length, 4).setValues(rows);
-    if (t.id && d.title) {
+    if (t.id) {
       const all = topics();
-      all.forEach((x) => { if (x.id === t.id) { x.title = safeText(d.title, 40); x.sub = safeText(d.sub, 80); } });
+      all.forEach((x) => {
+        if (x.id !== t.id) return;
+        if (d.title) { x.title = safeText(d.title, 40); x.sub = safeText(d.sub, 80); }
+        x.count = count;
+      });
       saveTopicList(all);
       t = all.filter((x) => x.id === t.id)[0] || t;
+    } else {
+      props().setProperty("count", String(count));
+      t = { id: "", count: count };
     }
   } finally {
     lock.releaseLock();
   }
   CacheService.getScriptCache().remove("stories" + sfx(t));
-  const out = { ok: true, stories: readStories(t) };
+  const out = { ok: true, count: t.count, stories: readStories(t) };
   if (t.id) out.topic = pub(t);
   return out;
 }
@@ -297,7 +308,7 @@ function setup() {
 
 /** 리허설 후 편집기에서 실행: 기본 주제의 기록을 지우고 새 회차로 투표를 다시 엽니다 */
 function resetVotes() {
-  resetTopic({ id: "", count: STORY_COUNT });
+  resetTopic(topicOf({}));
 }
 
 function getVoteSheet(t) {
