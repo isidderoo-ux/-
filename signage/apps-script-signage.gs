@@ -891,11 +891,26 @@ function agentSend(d) {
 
 /** 같은 휴대폰으로 인증 문자가 오니, 인증번호 요청은 PC 한 대씩 차례로 */
 const OTP_SEC = 600;
+// 여러 PC가 동시에 인증번호를 기다리면 이 순서로 (화면 ID: 관리 페이지 › 화면 관리). 없는 화면은 그 뒤에 화면 관리 순서로
+// s1 단봉성전 광고판 → s4 홍보관 광고판 → s2 단봉성전 방송실 → s3 단봉성전 로비
+const OTP_ORDER = ["s1", "s4", "s2", "s3"];
 const OTP_GAP_MS = 70 * 1000; // 사이트가 1분 안에 다시 요청하면 막아서, PC 사이 요청 간격을 70초 이상 둠
+/** 지금 차례를 기다리는 PC들 (30초 안에 "기다려요"라고 알린 PC) */
+function otpWaiting(sid, waiting) {
+  const c = cache();
+  let w = {};
+  try { w = JSON.parse(c.get("otp_waiting") || "{}"); } catch (e) {}
+  const now = Date.now();
+  Object.keys(w).forEach((k) => { if (now - w[k] > 30000) delete w[k]; });
+  if (waiting) w[sid] = now; else delete w[sid];
+  c.put("otp_waiting", JSON.stringify(w), 600);
+  return w;
+}
 function otpTurn(scr, info, prev) {
   const c = cache();
   const sid = scr.id;
   const turn = c.get("otp_turn");
+  const waiting = otpWaiting(sid, info.auto === "otp-turn");
   const otpState = /^otp/.test(info.auto);
   if (turn === sid && !otpState) {
     c.remove("otp_turn"); // 인증을 마침 ("다시 로그인됐어요" 알림은 agentNotify 가 보냄)
@@ -903,6 +918,12 @@ function otpTurn(scr, info, prev) {
   }
   if (info.auto === "otp-turn" && (!turn || turn === sid)) {
     if (turn !== sid && Date.now() - Number(c.get("otp_last") || 0) < OTP_GAP_MS) return false; // 앞 요청과 70초 띄우기
+    if (turn !== sid) {
+      // 여러 PC가 같이 기다리면 OTP_ORDER 순서로 (없는 화면은 화면 관리 순서로 그 뒤에)
+      const order = OTP_ORDER.concat(getState().screens.map((x) => x.id).filter((id) => OTP_ORDER.indexOf(id) < 0));
+      const first = Object.keys(waiting).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0];
+      if (first && first !== sid) return false;
+    }
     c.put("otp_turn", sid, OTP_SEC + 60);
     return true;
   }

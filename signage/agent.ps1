@@ -11,7 +11,7 @@
 # Keep this file ASCII only: Windows PowerShell 5.1 reads files without BOM in the local code page.
 
 $ErrorActionPreference = 'Stop'
-$Ver = '4'
+$Ver = '5'
 $Server = $env:SG_URL
 $Screen = $env:SG_SCREEN
 $Key = $env:SG_KEY
@@ -340,6 +340,38 @@ function Auto-Step($act) {
   return ''
 }
 
+# ---- self update ----
+# PCs stay on for weeks, so the helper checks the signage site for a newer copy and restarts itself with it.
+$AgentUrl = 'https://event.beommy.com/signage/agent.ps1'
+if ($env:SG_AGENT_URL) { $AgentUrl = $env:SG_AGENT_URL }
+$UpdateMin = 30
+if ($env:SG_UPDATE_MIN) { $UpdateMin = [double]$env:SG_UPDATE_MIN }
+$script:nextUpdate = (Get-Date).AddMinutes([Math]::Min([double]5, [double]$UpdateMin))
+function Try-Update {
+  if ((Get-Date) -lt $script:nextUpdate) { return }
+  $script:nextUpdate = (Get-Date).AddMinutes($UpdateMin)
+  $me = $PSCommandPath
+  if (-not $me) { return }
+  try {
+    $r = Invoke-WebRequest -Uri $AgentUrl -UseBasicParsing -TimeoutSec 30
+    $text = $r.Content
+    if ($text -is [byte[]]) { $text = [Text.Encoding]::UTF8.GetString($text) }
+    $m = [regex]::Match($text, '(?m)^\$Ver = \x27([^\x27]+)\x27')
+    if (-not $m.Success -or $m.Groups[1].Value -eq $Ver) { return }
+    $errs = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$errs)
+    if ($errs -and $errs.Count -gt 0) { return }      # broken download: keep running this copy
+    [IO.File]::WriteAllText($me, $text, (New-Object Text.UTF8Encoding($false)))
+    Cdp-Close
+    $mutex.ReleaseMutex(); $mutex.Dispose()
+    $exe = (Get-Process -Id $PID).Path
+    $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $me + '"'))
+    if ($PlainTest) { $args2 = @('-NoProfile', '-File', $me) }   # tests off Windows: no hidden-window option there
+    Start-Process -FilePath $exe -ArgumentList $args2 | Out-Null
+    exit 0
+  } catch {}
+}
+
 # ---- main loop ----
 $every = 10
 $script:on = $false
@@ -349,6 +381,7 @@ $last = ''
 $lastSent = [DateTime]::MinValue
 while ($true) {
   $busy = $false
+  if (-not $script:on) { Try-Update }
   try {
     $pages = Get-Pages
     if ($script:made -and -not ($pages | Where-Object { $_.id -eq $script:made })) { $script:made = '' }
