@@ -11,7 +11,7 @@
 # Keep this file ASCII only: Windows PowerShell 5.1 reads files without BOM in the local code page.
 
 $ErrorActionPreference = 'Stop'
-$Ver = '2'
+$Ver = '3'
 $Server = $env:SG_URL
 $Screen = $env:SG_SCREEN
 $Key = $env:SG_KEY
@@ -106,10 +106,9 @@ function Shot {
   if (-not $v) { $v = $m.visualViewport }
   $script:vw = [double]$v.clientWidth
   $script:vh = [double]$v.clientHeight
-  $scale = [Math]::Min(1.0, 1000.0 / [Math]::Max($script:vw, 1))
-  $clip = @{ x = [double]$v.pageX; y = [double]$v.pageY; width = $script:vw; height = $script:vh; scale = $scale }
-  $r = Cdp 'Page.captureScreenshot' @{ format = 'jpeg'; quality = 55; clip = $clip }
-  return @{ img = $r.data; w = [int]($script:vw * $scale); h = [int]($script:vh * $scale) }
+  # no clip/scale: with those, Chrome briefly resizes the page on the real screen (visible flicker)
+  $r = Cdp 'Page.captureScreenshot' @{ format = 'jpeg'; quality = 40 }
+  return @{ img = $r.data; w = [int]$script:vw; h = [int]$script:vh }
 }
 
 # ---- what the admin page sent ----
@@ -120,7 +119,9 @@ $KeyInfo = @{
   Tab = @{ code = 'Tab'; vk = 9; text = '' }
   Escape = @{ code = 'Escape'; vk = 27; text = '' }
 }
+$script:tManual = [DateTime]::MinValue
 function Do-Input($ev) {
+  if (@('click', 'text', 'key', 'wheel', 'back', 'reload', 'nav') -contains [string]$ev.type) { $script:tManual = Get-Date }
   switch ($ev.type) {
     'click' {
       $x = [double]$ev.x * $script:vw
@@ -364,7 +365,9 @@ while ($true) {
       $st.title = $script:site.title
       $need = $false
       try { $need = [bool](Eval $NeedJs) } catch {}
-      try { $st.auto = Auto-Step (-not $script:on) } catch { $st.auto = 'error' }
+      # act on its own, except right after a person clicked or typed in the remote window
+      $act = ((Get-Date) - $script:tManual).TotalSeconds -gt 20
+      try { $st.auto = Auto-Step $act } catch { $st.auto = 'error' }
       if ($script:devices) { $st.devices = $script:devices }
       if (@('login', 'method', 'otp') -contains $script:stage) { $need = $true }   # still inside the login / 2nd-step pages
       if ($script:site.url -match 'login|signin|sign-in|/auth') { $need = $true }
