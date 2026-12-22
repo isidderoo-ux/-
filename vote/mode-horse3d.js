@@ -107,7 +107,7 @@ function build(scene, camera, renderer, q) {
 }
 
 // ---------------------------------------------------------------- 말 + 졸라맨 기수
-const COATS = ["#7c4a2d", "#3f2a1d", "#a0522d", "#d2b48c", "#5b3a29", "#f5f5f4", "#2b1d14"];
+const COATS = ["#7c4a2d", "#3f2a1d", "#a0522d", "#d2b48c", "#5b3a29", "#f5f5f4", "#2b1d14", "#8b6b4a"];
 function makeHorse(scene, i) {
   const coat = new THREE.MeshPhysicalMaterial({ color: COATS[i % COATS.length], roughness: 0.45, sheen: 0.6, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xffe8cc) }), dark = mat(0x1c1917, 0.8);
   const root = new THREE.Group(), horse = new THREE.Group(); root.add(horse);

@@ -33,7 +33,7 @@ const ADMIN_PIN = "0000"; // ★ 꼭 바꾸세요 (나만 아는 마스터 키)
 const CREATE_CODE = "1111"; // ★ 꼭 바꾸세요 (다른 사람에게 알려주는 주제 만들기 코드)
 const VOTE_SHEET = "투표";
 const VOTE_HEADERS = ["시간", "사연번호", "기기ID", "회차"];
-const STORY_COUNT = 7; // 기본 주제의 사연 수
+const STORY_COUNT = 8; // 기본 주제의 사연 수
 const STORY_SHEET = "사연";
 const STORY_HEADERS = ["번호", "이름", "제목", "내용"];
 const MAX_TOPICS = 30;
@@ -93,7 +93,7 @@ function createTopic(d) {
   if (code !== CREATE_CODE && code !== ADMIN_PIN) return { ok: false, error: "code" };
   const title = safeText(d.title, 40), sub = safeText(d.sub, 80), count = Number(d.count);
   const topicPin = String(d.topicPin || "");
-  if (!title || !(count >= 2 && count <= 7 && count % 1 === 0)) return { ok: false, error: "invalid" };
+  if (!title || !(count >= 2 && count <= 8 && count % 1 === 0)) return { ok: false, error: "invalid" };
   if (topicPin.length < 4 || topicPin.length > 30) return { ok: false, error: "topicPin" };
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return { ok: false, error: "busy" };
