@@ -85,6 +85,17 @@
     .scr .nm small { font-size: 12px; font-weight: 500; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .scr .line { margin: 3px 4px 0; font-size: 13px; color: #52525b; display: flex; gap: 6px; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .scr .line.warn { color: #b45309; }
+    .scr .rcb { margin: 6px 4px 0; }
+    /* 원격 로그인 */
+    .rcview { position: relative; background: #111; border-radius: 12px; overflow: hidden; min-height: 200px; display: flex; align-items: center; justify-content: center; }
+    .rcview.zoom { display: block; overflow: auto; max-height: 70vh; }
+    .rcview.zoom img { width: 250%; max-width: none; }
+    .rcview img { display: block; width: 100%; height: auto; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
+    .rcview .wait { color: #d4d4d8; padding: 60px 20px; text-align: center; font-size: 15px; line-height: 1.6; white-space: pre-line; }
+    .rcview .dot { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 3px solid var(--acc); border-radius: 50%; pointer-events: none; animation: rcdot .9s ease-out forwards; }
+    @keyframes rcdot { from { opacity: 1; transform: scale(.6); } to { opacity: 0; transform: scale(1.6); } }
+    .rcbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    .rcbar input { flex: 1; min-width: 160px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 16px; }
     .scr .line span { overflow: hidden; text-overflow: ellipsis; }
     .scr .quick { margin: 10px 4px 0; display: flex; gap: 6px; }
 
@@ -318,7 +329,8 @@
           <div class="note">· 크롬이 어느 폴더에 설치돼 있든(Program Files, Program Files (x86), 사용자 폴더) 알아서 찾아요.<br />
             · 바로 가기는 "대상" 칸이 260자까지라 이 명령이 잘려요. 예전에 바로 가기로 만들었다면 지우고 이 파일을 쓰세요.<br />
             · 열 때 "Windows의 PC 보호" 창이 뜨면 <b>추가 정보 › 실행</b>을 누르세요.<br />
-            · 영상 소리 자동 재생, 평소 크롬과 따로 열기, "별도 창" 팝업 허용이 들어 있어요.</div>
+            · 영상 소리 자동 재생, 평소 크롬과 따로 열기, "별도 창" 팝업 허용이 들어 있어요.<br />
+            · <b>원격 로그인 도우미</b>도 같이 켜져요. 홈 화면 카드의 [원격 로그인]으로 그 PC 크롬 화면을 보며 사이트에 로그인할 수 있어요. 예전 파일을 쓰던 PC는 새 파일로 바꾼 뒤 한 번 더블클릭하세요. (Windows만 돼요)</div>
           <details style="margin-top:8px"><summary class="note">명령어 직접 보기</summary>
             <button class="btn sm" id="btnCopyWin" style="margin-top:6px">복사</button>
             <pre id="winCmd"></pre>
@@ -348,6 +360,40 @@
       </div>
     </main>
   </section>
+
+  <!-- 원격 로그인 창 -->
+  <div class="modal hidden" id="rcModal">
+    <div class="box">
+      <div class="top">
+        <h2 id="rcTitle">원격 로그인</h2>
+        <button class="btn" id="rcClose">닫기</button>
+      </div>
+      <div class="note" id="rcStatus" style="margin-bottom:8px"></div>
+      <div class="rcview" id="rcView"><div class="wait" id="rcWait">PC와 연결하는 중… (10초쯤 걸려요)</div><img id="rcImg" class="hidden" alt="PC 화면" /></div>
+      <div class="note" style="margin-top:6px">화면에서 입력할 칸을 누른 다음, 아래에 글자를 넣고 [보내기]를 누르세요. 화면은 1~2초 늦게 바뀌어요.</div>
+      <div class="rcbar">
+        <input type="text" id="rcText" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="아이디, 비밀번호, 문자 인증번호" />
+        <button class="btn" id="rcEye" title="글자 가리기/보이기">👁 가리기</button>
+        <button class="btn acc" id="rcSend">보내기</button>
+      </div>
+      <div class="rcbar">
+        <button class="btn" data-rk="Enter">⏎ Enter</button>
+        <button class="btn" data-rk="Backspace">⌫ 지우기</button>
+        <button class="btn" data-rk="Tab">Tab (다음 칸)</button>
+        <button class="btn" data-rw="-400">▲ 위로</button>
+        <button class="btn" data-rw="400">▼ 아래로</button>
+        <button class="btn" data-rt="back">← 뒤로</button>
+        <button class="btn" data-rt="reload">↻ 새로 고침</button>
+        <button class="btn" id="rcZoom">🔍 크게 보기</button>
+      </div>
+      <div class="rcbar">
+        <select id="rcSite" style="flex:1;min-width:160px;padding:9px;border:1px solid var(--line);border-radius:10px"></select>
+        <button class="btn" id="rcGo">이 사이트 열기</button>
+        <button class="btn hidden" id="rcCloseTab">로그인 창 닫기</button>
+      </div>
+      <div class="note" style="margin-top:8px">입력한 글자는 저장하지 않고 그 PC로만 넘겨요. 서버에는 PC가 가져갈 때까지 잠깐(최대 1분)만 머물러요.</div>
+    </div>
+  </div>
 
   <!-- 송출 창 -->
   <div class="modal hidden" id="sendModal">
@@ -480,6 +526,8 @@
         $("app").classList.remove("hidden");
         const qt = new URLSearchParams(location.search).get("tab"); // 텔레그램 "큰 영상 올리기" 버튼 → 미디어 탭으로
         if (qt && document.querySelector(`[data-page="${CSS.escape(qt)}"]`)) showTab(qt);
+        const qrc = new URLSearchParams(location.search).get("rc"); // 텔레그램 "원격 로그인" 버튼
+        if (qrc) rcOpen(qrc);
         startRefresh();
       } catch (e) {
         PIN = "";
@@ -502,7 +550,7 @@
     function startRefresh() {
       clearInterval(refreshTimer);
       refreshTimer = setInterval(() => {
-        if (document.visibilityState !== "visible" || !$("sendModal").classList.contains("hidden")) return;
+        if (document.visibilityState !== "visible" || !$("sendModal").classList.contains("hidden") || rc) return;
         call({ action: "state" }, { quiet: true }).catch(() => {});
       }, 6000);
     }
@@ -584,14 +632,18 @@
         const err = (online && seen && seen.dl ? `<div class="line">⬇ <span>${sgEsc(seen.dl)}</span></div>` : "") +
           (online && seen && seen.err ? `<div class="line warn">⚠ <span>${sgEsc(seen.err)}</span></div>` : "");
         const res = seen && seen.w ? `${seen.w}×${seen.h}` : "";
+        const ag = (S.agents || {})[s.id];
+        const rc = ag ? `<div class="line${agentLive(ag) && ag.site && ag.need ? " warn" : ""}">🔑 <span>${sgEsc(agentText(ag))}</span></div><button class="btn sm rcb" data-rc="${s.id}">원격 로그인</button>` : "";
         return `<div class="scr ${selected.has(s.id) ? "sel" : ""}" data-id="${s.id}">
           <div class="prev ${a.fit === "cover" ? "cover" : ""}">${monWrap(s, seen, body)}${pill}<span class="chk">✓</span>${!split && items.length > 1 ? `<span class="count">${items.length}개 반복</span>` : ""}</div>
           <div class="nm">${sgEsc(s.name)} <small>${res}</small></div>
           <div class="line">▶ <span>${what}</span>${a.sound && !a.off ? " 🔊" : ""}</div>
           <div class="line">🕘 <span>${last}</span></div>
           ${err}
+          ${rc}
         </div>`;
       }).join("") || `<div class="note">화면이 없어요. "화면 관리"에서 추가하세요.</div>`;
+      $("scrGrid").querySelectorAll("[data-rc]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); rcOpen(b.dataset.rc); }));
       $("scrGrid").querySelectorAll(".scr").forEach((el) => el.addEventListener("click", () => {
         const id = el.dataset.id;
         selected.has(id) ? selected.delete(id) : selected.add(id);
@@ -837,6 +889,106 @@
     ["scOnce", "scOff", "scTime", "scEnd"].forEach((id) => $(id).addEventListener("change", () => renderSend()));
     $("scEndClr").addEventListener("click", () => { $("scEnd").value = ""; renderSend(); });
     $("scDate").addEventListener("change", () => { $("scOnce").checked = true; renderSend(); });
+
+    // ---------------- 원격 로그인 ----------------
+    function agentLive(ag) { return ag && Date.now() + skew - ag.t < 45000; }
+    function agentText(ag) {
+      if (!agentLive(ag)) return "원격 도우미 꺼짐 · " + ago(ag.t);
+      if (!ag.site) return "사이트 창 없음";
+      const host = (ag.url || "").replace(/^https?:\/\//, "").split("/")[0];
+      if (ag.need) return "로그인 필요 · " + host;
+      const left = ag.exp ? ag.exp - (Date.now() + skew) : 0;
+      const t = left > 0 ? (left >= 3600000 ? ` · 만료까지 약 ${Math.floor(left / 3600000)}시간 ${Math.round((left % 3600000) / 60000)}분` : ` · 만료까지 약 ${Math.max(1, Math.round(left / 60000))}분`) : "";
+      return "로그인됨 · " + host + t;
+    }
+    let rc = null; // { id, seq, timer }
+    function rcOpen(id) {
+      const s = S.screens.find((x) => x.id === id);
+      if (!s) return;
+      rcStopLoop();
+      rc = { id, seq: 0, timer: 0, busy: false };
+      $("rcTitle").textContent = s.name + " — 원격 로그인";
+      $("rcImg").classList.add("hidden"); $("rcWait").classList.remove("hidden");
+      $("rcWait").textContent = "PC와 연결하는 중… (10초쯤 걸려요)";
+      $("rcStatus").textContent = "";
+      const webs = S.media.filter((m) => m.type === "web");
+      $("rcSite").innerHTML = webs.map((m) => `<option value="${sgEsc(m.url)}">${sgEsc(m.name)}${m.win ? " (별도 창)" : ""}</option>`).join("") || `<option value="">웹 미디어가 없어요</option>`;
+      $("rcModal").classList.remove("hidden");
+      rcTick();
+    }
+    function rcStopLoop() { if (rc && rc.timer) clearTimeout(rc.timer); }
+    async function rcTick() {
+      if (!rc) return;
+      const me = rc;
+      try {
+        me.p = call({ action: "rcView", screen: me.id, seq: me.seq }, { quiet: true });
+        const r = await me.p;
+        if (rc !== me) return;
+        const ag = r.agent;
+        if (r.img) {
+          me.seq = r.seq;
+          $("rcImg").src = "data:image/jpeg;base64," + r.img;
+          $("rcImg").classList.remove("hidden"); $("rcWait").classList.add("hidden");
+        } else if (!me.seq) {
+          $("rcWait").textContent = !ag ? "이 PC에 원격 도우미가 없어요.\nPC 설치 탭에서 새 시작 파일을 받아 그 PC에서 실행해 주세요." : !agentLive(ag) ? "원격 도우미가 응답하지 않아요. (" + ago(ag.t) + " 마지막 연결)\nPC가 켜져 있는지 확인해 주세요." : "PC와 연결하는 중… (10초쯤 걸려요)";
+        }
+        $("rcStatus").textContent = ag ? agentText(ag) + (ag.site && ag.title ? " — " + ag.title : "") : "";
+        $("rcCloseTab").classList.toggle("hidden", !(ag && ag.made));
+      } catch (e) {}
+      if (rc === me) me.timer = setTimeout(rcTick, document.visibilityState === "visible" ? 700 : 3000);
+    }
+    async function rcSendEv(ev) {
+      if (!rc) return;
+      try { await call({ action: "rcInput", screen: rc.id, ev }, { quiet: true }); } catch (e) { toast(e.message || "보내지 못했어요"); }
+    }
+    $("rcImg").addEventListener("click", (e) => {
+      const b = $("rcImg").getBoundingClientRect();
+      const x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height;
+      const dot = document.createElement("div"); dot.className = "dot";
+      const vb = $("rcView").getBoundingClientRect();
+      dot.style.left = (e.clientX - vb.left + $("rcView").scrollLeft) + "px"; dot.style.top = (e.clientY - vb.top + $("rcView").scrollTop) + "px";
+      $("rcView").appendChild(dot); setTimeout(() => dot.remove(), 1000);
+      rcSendEv({ type: "click", x, y });
+      $("rcText").focus({ preventScroll: true });
+    });
+    function rcSendText() {
+      const t = $("rcText").value;
+      if (!t) return;
+      $("rcText").value = "";
+      rcSendEv({ type: "text", t });
+    }
+    $("rcSend").addEventListener("click", rcSendText);
+    $("rcZoom").addEventListener("click", () => {
+      const z = $("rcView").classList.toggle("zoom");
+      $("rcZoom").textContent = z ? "🔍 작게 보기" : "🔍 크게 보기";
+    });
+    $("rcText").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); rcSendText(); } });
+    $("rcEye").addEventListener("click", () => {
+      const hide = $("rcText").type === "text";
+      $("rcText").type = hide ? "password" : "text";
+      $("rcEye").textContent = hide ? "👁 보이기" : "👁 가리기";
+    });
+    document.querySelectorAll("[data-rk]").forEach((b) => b.addEventListener("click", () => rcSendEv({ type: "key", k: b.dataset.rk })));
+    document.querySelectorAll("[data-rw]").forEach((b) => b.addEventListener("click", () => rcSendEv({ type: "wheel", dy: Number(b.dataset.rw) })));
+    document.querySelectorAll("[data-rt]").forEach((b) => b.addEventListener("click", () => rcSendEv({ type: b.dataset.rt })));
+    $("rcGo").addEventListener("click", () => {
+      const url = $("rcSite").value;
+      if (!/^https:\/\//.test(url)) { toast("https:// 로 시작하는 웹 미디어만 열 수 있어요"); return; }
+      rcSendEv({ type: "nav", url });
+      toast("여는 중… 몇 초 뒤 화면에 나와요");
+    });
+    $("rcCloseTab").addEventListener("click", () => { rcSendEv({ type: "close" }); toast("로그인 창을 닫았어요"); });
+    $("rcClose").addEventListener("click", () => {
+      if (rc) {
+        const id = rc.id, p = rc.p || Promise.resolve();
+        rcStopLoop(); rc = null;
+        // 보던 요청이 끝난 다음에 멈춰야 서버가 다시 켜지지 않음
+        p.catch(() => {}).then(() => call({ action: "rcStop", screen: id }, { quiet: true })).catch(() => {});
+      }
+      $("rcText").value = "";
+      $("rcModal").classList.add("hidden");
+      call({ action: "state" }, { quiet: true }).catch(() => {});
+    });
 
     // ---------------- 미디어 ----------------
     function usedBy(id) {
@@ -1104,22 +1256,31 @@
     $("winScr").addEventListener("change", updateCmds);
     $("btnCopyWin").addEventListener("click", () => copy($("winCmd").textContent));
     /** Windows 시작 파일(.bat): 크롬 위치를 찾아서 전체 화면으로 송출 화면을 엶 */
-    function batText(url) {
+    function batText(url, id) {
+      const agent = SIGNAGE_PAGE.replace(/[^/]*$/, "") + "agent.ps1";
       return [
         "@echo off",
-        "rem Donghae PC signage - start screen",
+        "rem Donghae PC signage - start screen + remote login helper",
         'set "C=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"',
         'if not exist "%C%" set "C=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"',
         'if not exist "%C%" set "C=%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe"',
         'if not exist "%C%" (echo Chrome not found & pause & exit /b 1)',
-        'start "" "%C%" --kiosk --autoplay-policy=no-user-gesture-required --disable-popup-blocking --disable-backgrounding-occluded-windows --disable-background-timer-throttling --no-first-run --disable-session-crashed-bubble --user-data-dir="%SystemDrive%\\signage-chrome" "' + url + '"',
+        'set "SG_URL=' + SIGNAGE_URL + '"',
+        'set "SG_SCREEN=' + id + '"',
+        'set "SG_KEY=' + (S.agentKey || "") + '"',
+        "rem close the signage Chrome and helper if they are already running",
+        "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and (($_.Name -eq 'chrome.exe' -and $_.CommandLine -like '*signage-chrome*') -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -like '*signage-agent*')) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\"",
+        "timeout /t 2 /nobreak >nul",
+        'start "" "%C%" --kiosk --autoplay-policy=no-user-gesture-required --disable-popup-blocking --disable-backgrounding-occluded-windows --disable-background-timer-throttling --no-first-run --disable-session-crashed-bubble --remote-debugging-port=9222 --user-data-dir="%SystemDrive%\\signage-chrome" "' + url + '"',
+        "rem remote login helper (latest copy from the signage site, falls back to the last one)",
+        "start \"\" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"$f = Join-Path $env:LOCALAPPDATA 'signage-agent.ps1'; try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing '" + agent + "' -OutFile ($f + '.new'); Move-Item -Force ($f + '.new') $f } catch {}; if (Test-Path $f) { & $f }\"",
         "",
       ].join("\r\n");
     }
     $("btnBat").addEventListener("click", () => {
       const id = $("winScr").value || (S.screens[0] || {}).id || "";
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([batText(SIGNAGE_PAGE + "?s=" + id)], { type: "application/octet-stream" }));
+      a.href = URL.createObjectURL(new Blob([batText(SIGNAGE_PAGE + "?s=" + id, id)], { type: "application/octet-stream" }));
       a.download = "signage-" + id + ".bat"; // 한글 이름은 브라우저에 따라 "download"로 바뀌어서 영문으로
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);

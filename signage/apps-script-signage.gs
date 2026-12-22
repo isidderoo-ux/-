@@ -14,6 +14,8 @@
  *      - 액세스 권한이 있는 사용자: 모든 사용자
  *    → [배포] 후 나오는 "웹 앱 URL"(…/exec)을 signage/common.js 의 SIGNAGE_URL 에 넣습니다.
  *
+ * 8. (선택) 사이트 로그인 원격: 관리 페이지 › PC 설치에서 받은 시작 파일에 PC 프로그램이 들어 있어요.
+ *    관리 페이지 홈의 화면 카드에서 [원격 로그인]을 누르면 그 PC 크롬 화면을 보며 로그인할 수 있어요.
  * 7. (선택) 텔레그램으로 관리하려면 파일 맨 아래 "텔레그램 봇 + 미니앱" 설명을 따라 setupTelegram 을 실행하세요.
  *
  * [동작]
@@ -57,6 +59,7 @@ function doPost(e) {
     if (d.action === "poll") return json(poll(d));
     if (d.action === "screens") return json({ ok: true, screens: getState().screens });
     if (d.action === "chunk") return json(chunk(d));
+    if (d.action === "agent") return json(agentPoll(d)); // PC 프로그램 (원격 로그인)
 
     // 여기부터 관리 페이지용 (관리자 번호 필요)
     const lockMsg = pinLocked();
@@ -86,6 +89,9 @@ function doPost(e) {
     if (d.action === "tgRemove") return json(withLock(() => tgRemove(d)));
     if (d.action === "moveInto") return json(withLock(() => moveInto(d.src, d.dst)));
     if (d.action === "setSlot") return json(withLock(() => setSlot(d)));
+    if (d.action === "rcView") return json(rcView(d));
+    if (d.action === "rcInput") return json(rcInput(d));
+    if (d.action === "rcStop") return json(rcStop(d));
     return json({ ok: false, error: "unknown" });
   } catch (err) {
     return json({ ok: false, error: String(err) });
@@ -277,7 +283,7 @@ function adminState() {
     if (t) seen[s.id] = { t: t, old: true };
   });
   return { ok: true, screens: st.screens, media: st.media, assign: st.assign, seen: seen, now: Date.now(), maxUploadMb: MAX_UPLOAD_MB, maxBigMb: MAX_BIG_MB,
-    tg: tgInfo(), schedules: st.schedules || [], slot: slotMedia(st) ? st.slot : "", clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
+    tg: tgInfo(), schedules: st.schedules || [], slot: slotMedia(st) ? st.slot : "", agents: agentInfo(st), agentKey: agentKey(), clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
 }
 
 function screenIds(st, d) {
@@ -776,6 +782,149 @@ function safe(v, max) {
 }
 function json(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// =====================================================================
+//  사이트 로그인 원격 (PC 프로그램 signage/agent.ps1)
+//   - 각 PC의 프로그램이 이 서버에 10초마다 상태(지금 연 사이트, 로그인 필요 여부, 만료 예상)를 알려요.
+//   - 관리 페이지에서 [원격 로그인]을 열면 그동안 PC가 크롬 화면을 계속 보내고,
+//     관리 페이지에서 누른 곳·입력한 글자를 받아 그 PC 크롬에 그대로 넣어요.
+//   - 입력한 글자(비밀번호, 인증번호)는 서버 캐시에 잠깐만 있다가 PC가 가져가면 바로 지워져요.
+// =====================================================================
+const AGENT_EVERY_SEC = 10;
+const RC_IDLE_SEC = 60; // 관리 페이지가 이 시간 동안 안 보면 원격 화면 보내기를 멈춤
+const RC_PART = 90000; // 캐시 한 칸 크기 (100KB 제한)
+
+function agentKey() {
+  let k = props().getProperty("ag_key");
+  if (!k) { k = Utilities.getUuid().replace(/-/g, ""); props().setProperty("ag_key", k); }
+  return k;
+}
+function agentInfo(st) {
+  const got = cache().getAll(st.screens.map((x) => "ag_" + x.id));
+  const out = {};
+  st.screens.forEach((x) => {
+    const v = got["ag_" + x.id];
+    if (v) try { out[x.id] = JSON.parse(v); } catch (e) {}
+  });
+  return out;
+}
+
+function agentPoll(d) {
+  const sid = String(d.screen || "");
+  const st = getState();
+  const scr = st.screens.filter((x) => x.id === sid)[0];
+  if (!scr || String(d.key || "") !== agentKey()) return { ok: false, error: "agentkey" };
+  const c = cache();
+  const s = d.st || {};
+  const info = { t: Date.now(), site: !!s.site, url: safe(s.url, 300), title: safe(s.title, 100), need: !!s.need,
+    exp: Number(s.exp) || 0, ver: safe(s.ver, 20) };
+  c.put("ag_" + sid, JSON.stringify(info), 21600);
+  agentNotify(scr, info);
+  const on = !!c.get("rc_on_" + sid);
+  if (on && d.shot && d.shot.img) {
+    const img = String(d.shot.img);
+    const parts = {};
+    let n = 0;
+    for (let i = 0; i < img.length; i += RC_PART) parts["rc_f_" + sid + "_" + n++] = img.slice(i, i + RC_PART);
+    parts["rc_m_" + sid] = JSON.stringify({ seq: Date.now(), n: n, w: Number(d.shot.w) || 0, h: Number(d.shot.h) || 0 });
+    c.putAll(parts, 120);
+  }
+  let inputs = [];
+  if (on) {
+    const v = c.get("rc_in_" + sid);
+    if (v) {
+      const lock = LockService.getScriptLock();
+      if (lock.tryLock(5000)) {
+        try { inputs = JSON.parse(c.get("rc_in_" + sid) || "[]"); c.remove("rc_in_" + sid); } catch (e) {} finally { lock.releaseLock(); }
+      }
+    }
+  }
+  return { ok: true, on: on, inputs: inputs, every: AGENT_EVERY_SEC };
+}
+
+/** 로그인이 풀리면, 곧 만료되면 텔레그램으로 알림 */
+function agentNotify(scr, info) {
+  if (!tgToken()) return;
+  const p = props();
+  const key = "ag_need_" + scr.id;
+  const was = p.getProperty(key) === "1";
+  const need = info.site && info.need;
+  const kb = [[{ text: "🔑 원격 로그인", web_app: { url: ADMIN_PAGE + "?rc=" + scr.id } }]];
+  if (need && !was) {
+    p.setProperty(key, "1");
+    tgBroadcast("⚠ " + scr.name + " PC: 사이트 로그인이 풀렸어요.\n아래 버튼을 눌러 그 PC 화면을 보면서 다시 로그인하세요.", kb);
+  } else if (!need && was && info.site) {
+    p.deleteProperty(key);
+    tgBroadcast("✅ " + scr.name + " PC: 다시 로그인됐어요.");
+  }
+  // 만료 30분 전 한 번 알림
+  if (!need && info.exp && info.exp - Date.now() < 30 * 60000 && info.exp > Date.now()) {
+    const k2 = "ag_soon_" + scr.id;
+    if (p.getProperty(k2) !== String(info.exp)) {
+      p.setProperty(k2, String(info.exp));
+      tgBroadcast("⏰ " + scr.name + " PC: 사이트 로그인이 " + Math.max(1, Math.round((info.exp - Date.now()) / 60000)) + "분 뒤 만료될 것 같아요.", kb);
+    }
+  }
+}
+function tgBroadcast(text, kb) {
+  Object.keys(tgUsers()).forEach((uid) => { try { tgSend(uid, text, kb); } catch (e) {} });
+}
+
+function rcScreen(d) {
+  const sid = String(d.screen || "");
+  return getState().screens.some((x) => x.id === sid) ? sid : "";
+}
+/** 관리 페이지: 원격 화면 보기 (보는 동안 PC가 화면을 계속 보냄) */
+function rcView(d) {
+  const sid = rcScreen(d);
+  if (!sid) return { ok: false, error: "noscreen" };
+  const c = cache();
+  c.put("rc_on_" + sid, "1", RC_IDLE_SEC);
+  const ag = c.get("ag_" + sid);
+  const out = { ok: true, agent: ag ? JSON.parse(ag) : null, now: Date.now() };
+  const m = c.get("rc_m_" + sid);
+  if (m) {
+    const meta = JSON.parse(m);
+    out.seq = meta.seq; out.w = meta.w; out.h = meta.h;
+    if (meta.seq !== Number(d.seq)) {
+      const keys = [];
+      for (let i = 0; i < meta.n; i++) keys.push("rc_f_" + sid + "_" + i);
+      const got = c.getAll(keys);
+      if (keys.every((k) => got[k])) out.img = keys.map((k) => got[k]).join("");
+    }
+  }
+  return out;
+}
+const RC_KEYS = ["Enter", "Backspace", "Tab", "Escape"];
+function rcInput(d) {
+  const sid = rcScreen(d);
+  if (!sid) return { ok: false, error: "noscreen" };
+  const e = d.ev || {};
+  let ev = null;
+  const num = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+  if (e.type === "click") ev = { type: "click", x: num(e.x), y: num(e.y) };
+  else if (e.type === "text") ev = { type: "text", t: String(e.t || "").slice(0, 200) };
+  else if (e.type === "key" && RC_KEYS.indexOf(e.k) >= 0) ev = { type: "key", k: e.k };
+  else if (e.type === "wheel") ev = { type: "wheel", dy: Math.max(-2000, Math.min(2000, Number(e.dy) || 0)) };
+  else if (e.type === "nav" && /^https:\/\//.test(String(e.url || ""))) ev = { type: "nav", url: String(e.url).slice(0, 1000) };
+  else if (["back", "reload", "close"].indexOf(e.type) >= 0) ev = { type: e.type };
+  if (!ev || (ev.type === "text" && !ev.t)) return { ok: false, error: "bad" };
+  const c = cache();
+  c.put("rc_on_" + sid, "1", RC_IDLE_SEC);
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return { ok: false, error: "busy" };
+  try {
+    const q = JSON.parse(c.get("rc_in_" + sid) || "[]");
+    q.push(ev);
+    c.put("rc_in_" + sid, JSON.stringify(q.slice(-30)), 60); // 비밀번호·인증번호가 있을 수 있어 짧게만 둠
+  } finally { lock.releaseLock(); }
+  return { ok: true };
+}
+function rcStop(d) {
+  const sid = rcScreen(d);
+  if (sid) cache().removeAll(["rc_on_" + sid, "rc_in_" + sid]);
+  return { ok: true };
 }
 
 // =====================================================================
