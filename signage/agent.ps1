@@ -11,7 +11,7 @@
 # Keep this file ASCII only: Windows PowerShell 5.1 reads files without BOM in the local code page.
 
 $ErrorActionPreference = 'Stop'
-$Ver = '1'
+$Ver = '2'
 $Server = $env:SG_URL
 $Screen = $env:SG_SCREEN
 $Key = $env:SG_KEY
@@ -153,6 +153,10 @@ function Do-Input($ev) {
         Start-Sleep -Milliseconds 1500
       }
     }
+    'otp' { $script:code = [string]$ev.code; $script:fast = $true }
+    'otpResend' { $script:resend = $true; $script:fast = $true }
+    'cred' { Save-Cred ([string]$ev.u) ([string]$ev.p); $script:tLogin = $Never }
+    'credClear' { if (Test-Path $CredFile) { Remove-Item -Force $CredFile } }
     'close' {
       if ($script:made) {
         try { Invoke-RestMethod -Uri ('http://127.0.0.1:' + $Port + '/json/close/' + $script:made) -TimeoutSec 5 | Out-Null } catch {}
@@ -186,6 +190,153 @@ function Login-Exp($url) {
   return $script:exp
 }
 
+# ---- automatic login for the QR site ----
+# ID/password are kept only on this PC, encrypted by Windows for this user (Export-Clixml / DPAPI).
+# The text-message code comes from Telegram (the server hands it over), one PC at a time.
+$CredDir = $env:LOCALAPPDATA
+if (-not $CredDir) { $CredDir = [IO.Path]::GetTempPath() }
+$CredFile = Join-Path $CredDir 'signage-cred.xml'
+$PlainTest = ($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows)   # only for tests off Windows
+function Save-Cred($u, $p) {
+  if ($PlainTest) { @{ u = $u; p = $p } | ConvertTo-Json | Set-Content -Path $CredFile; return }
+  $sec = ConvertTo-SecureString ([string]$p) -AsPlainText -Force
+  New-Object System.Management.Automation.PSCredential([string]$u, $sec) | Export-Clixml -Path $CredFile
+}
+function Load-Cred {
+  if (-not (Test-Path $CredFile)) { return $null }
+  try {
+    if ($PlainTest) { $o = Get-Content -Raw $CredFile | ConvertFrom-Json; return @{ u = $o.u; p = $o.p } }
+    $c = Import-Clixml -Path $CredFile
+    return @{ u = $c.UserName; p = $c.GetNetworkCredential().Password }
+  } catch { return $null }
+}
+
+# Looks at the page and marks the parts to use with data-sgk. Korean words are \u escapes (file stays ASCII):
+# login, auth-done, get-code, get-code-again, QR-send, text(message), device-name column
+$StageJs = @'
+(function(){
+var DEV=__DEVICE__;
+function vis(e){if(!e)return false;var r=e.getBoundingClientRect();var s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none';}
+function txt(e){return ((e&&(e.innerText||e.value))||'').replace(/\s+/g,'');}
+function mark(e,k){var o=document.querySelectorAll('[data-sgk="'+k+'"]');for(var i=0;i<o.length;i++)o[i].removeAttribute('data-sgk');if(e)e.setAttribute('data-sgk',k);return !!e;}
+var btns=[].slice.call(document.querySelectorAll('button,a,input[type=submit],input[type=button],[role=button]')).filter(vis);
+function btn(t){var i;for(i=0;i<btns.length;i++){if(txt(btns[i])===t)return btns[i];}for(i=0;i<btns.length;i++){if(txt(btns[i]).indexOf(t)>=0)return btns[i];}return null;}
+var ins=[].slice.call(document.querySelectorAll('input')).filter(function(e){return vis(e)&&e.type!=='hidden';});
+var pw=ins.filter(function(e){return e.type==='password';})[0];
+var tx=ins.filter(function(e){return ['text','tel','number','email',''].indexOf(e.type)>=0;});
+if(pw){mark(tx[0],'user');mark(pw,'pass');var lb=btn('\uB85C\uADF8\uC778');mark(lb,'login');return {stage:'login',ok:!!(tx[0]&&lb)};}
+var done=btn('\uC778\uC99D\uC644\uB8CC');
+if(done&&tx.length){mark(tx[0],'code');mark(done,'done');mark(btn('\uC778\uC99D\uBC88\uD638\uB2E4\uC2DC\uBC1B\uAE30'),'resend');return {stage:'otp'};}
+var get=btn('\uC778\uC99D\uBC88\uD638\uBC1B\uAE30');
+if(get){var sms=null,chk=false;ins.filter(function(e){return e.type==='radio';}).forEach(function(r){var l=r.closest('label')||r.parentElement;if(/SMS|\uBB38\uC790/i.test(txt(l))){sms=l;chk=r.checked;}});
+ if(!sms){var all=document.querySelectorAll('label');for(var i=0;i<all.length;i++){if(vis(all[i])&&/SMS|\uBB38\uC790/i.test(txt(all[i]))){sms=all[i];var r2=all[i].querySelector('input');chk=!!(r2&&r2.checked);break;}}}
+ mark(sms,'sms');mark(get,'get');return {stage:'method',sms:!!sms,checked:chk};}
+var qr=btns.filter(function(b){return txt(b).indexOf('QR\uC1A1\uCD9C')>=0;});
+if(qr.length){
+ var ths=[].slice.call(document.querySelectorAll('th'));var ci=-1;for(var j=0;j<ths.length;j++){if(txt(ths[j])==='\uB2E8\uB9D0\uBA85'){ci=j;break;}}
+ var names=[],hit=null,part=null,dev=(DEV||'').replace(/\s+/g,'');
+ qr.forEach(function(b){var row=b.closest('tr');if(!row)return;var cells=row.querySelectorAll('td');var name=ci>=0&&cells[ci]?cells[ci].innerText.trim():'';if(name)names.push(name);
+  if(dev){if(name&&name.replace(/\s+/g,'')===dev&&!hit)hit=b;else if(!part&&txt(row).indexOf(dev)>=0)part=b;}});
+ mark(hit||part,'qr');return {stage:'list',found:!!(hit||part),names:names};}
+return {stage:'other'};
+})()
+'@
+
+function Mark-Point($k) {
+  return Eval ("(function(){var e=document.querySelector('[data-sgk=" + $k + "]');if(!e)return null;e.scrollIntoView({block:'center'});var r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()")
+}
+function Click-Mark($k) {
+  $pt = Mark-Point $k
+  if (-not $pt) { return $false }
+  Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = [double]$pt.x; y = [double]$pt.y } | Out-Null
+  Cdp 'Input.dispatchMouseEvent' @{ type = 'mousePressed'; x = [double]$pt.x; y = [double]$pt.y; button = 'left'; clickCount = 1 } | Out-Null
+  Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseReleased'; x = [double]$pt.x; y = [double]$pt.y; button = 'left'; clickCount = 1 } | Out-Null
+  return $true
+}
+function Type-Mark($k, $text) {
+  $okf = Eval ("(function(){var e=document.querySelector('[data-sgk=" + $k + "]');if(!e)return false;e.focus();if(e.select)e.select();return true})()")
+  if (-not $okf) { return $false }
+  Cdp 'Input.insertText' @{ text = [string]$text } | Out-Null
+  return $true
+}
+
+$Never = [DateTime]::MinValue
+$script:tLogin = $Never; $script:tGet = $Never; $script:tCode = $Never; $script:tQr = $Never
+$script:code = ''; $script:resend = $false; $script:fast = $false; $script:devices = $null
+$script:otpGo = $false; $script:device = ''
+function Auto-Step($act) {
+  $script:devices = $null
+  $script:stage = ''
+  $g = Eval ($StageJs.Replace('__DEVICE__', (ConvertTo-Json ([string]$script:device) -Compress)))
+  if (-not $g) { return '' }
+  $script:stage = [string]$g.stage
+  if ($g.stage -eq 'list') { $script:devices = @($g.names) }
+  if (-not $act) { return '' }   # remote window open: only look, the person is doing it
+  $now = Get-Date
+  switch ([string]$g.stage) {
+    'login' {
+      $c = Load-Cred
+      if (-not $c -or -not $g.ok) { return 'login-manual' }
+      $since = ($now - $script:tLogin).TotalSeconds
+      if ($since -lt 600) { if ($since -gt 40) { return 'login-fail' }; $script:fast = $true; return 'login-sent' }
+      Type-Mark 'user' $c.u | Out-Null
+      Type-Mark 'pass' $c.p | Out-Null
+      Start-Sleep -Milliseconds 300
+      Click-Mark 'login' | Out-Null
+      $script:tLogin = $now; $script:fast = $true
+      return 'login-sent'
+    }
+    'method' {
+      if ($g.sms -and -not $g.checked) { Click-Mark 'sms' | Out-Null; Start-Sleep -Milliseconds 400 }
+      if (-not $script:otpGo) { $script:fast = $true; return 'otp-turn' }
+      if (($now - $script:tGet).TotalSeconds -lt 30) { $script:fast = $true; return 'otp-wait' }
+      Click-Mark 'get' | Out-Null
+      $script:tGet = $now; $script:resend = $false; $script:fast = $true
+      return 'otp-wait'
+    }
+    'otp' {
+      if (-not $script:otpGo) { $script:fast = $true; return 'otp-turn' }
+      if ($script:tGet -eq $Never) { $script:tGet = $now }
+      if ($script:resend) {
+        Click-Mark 'resend' | Out-Null
+        $script:tGet = $now; $script:tCode = $Never; $script:resend = $false; $script:code = ''
+        return 'otp-wait'
+      }
+      if ($script:code) {
+        Type-Mark 'code' $script:code | Out-Null
+        Start-Sleep -Milliseconds 500
+        Click-Mark 'done' | Out-Null
+        $script:code = ''; $script:tCode = $now; $script:fast = $true
+        return 'otp-entered'
+      }
+      if ($script:tCode -gt $script:tGet) {
+        if (($now - $script:tCode).TotalSeconds -lt 8) { $script:fast = $true; return 'otp-entered' }
+        return 'otp-bad'
+      }
+      if (($now - $script:tGet).TotalSeconds -gt 600) { return 'otp-expired' }
+      return 'otp-wait'
+    }
+    'list' {
+      $script:devices = @($g.names)
+      if ($script:made) { return 'list' }          # opened only to log in: leave the button alone
+      if (-not $g.found) { return 'list-nodevice' }
+      if (($now - $script:tQr).TotalSeconds -lt 90) { return 'qr' }
+      $before = @(Get-Pages | ForEach-Object { $_.id })
+      Click-Mark 'qr' | Out-Null
+      $script:tQr = $now
+      Start-Sleep -Milliseconds 2500
+      # if the button opened another window, show it in the signage window instead (so the schedule can close it)
+      $new = @(Get-Pages | Where-Object { $before -notcontains $_.id })
+      if ($new.Count -gt 0) {
+        Cdp 'Page.navigate' @{ url = [string]$new[0].url } | Out-Null
+        try { Invoke-RestMethod -Uri ('http://127.0.0.1:' + $Port + '/json/close/' + $new[0].id) -TimeoutSec 5 | Out-Null } catch {}
+      }
+      return 'qr'
+    }
+  }
+  return ''
+}
+
 # ---- main loop ----
 $every = 10
 $script:on = $false
@@ -205,13 +356,17 @@ while ($true) {
     }
     $target = $script:site
     if (-not $target) { $target = $pages | Select-Object -First 1 }
-    $st = @{ site = [bool]$script:site; ver = $Ver; made = [bool]$script:made }
+    $st = @{ site = [bool]$script:site; ver = $Ver; made = [bool]$script:made; cred = (Test-Path $CredFile) }
+    $script:fast = $false
     if ($target) { Cdp-Connect $target.webSocketDebuggerUrl }
     if ($script:site) {
       $st.url = ($script:site.url -split '[?#]')[0]   # no query: it can carry personal values
       $st.title = $script:site.title
       $need = $false
       try { $need = [bool](Eval $NeedJs) } catch {}
+      try { $st.auto = Auto-Step (-not $script:on) } catch { $st.auto = 'error' }
+      if ($script:devices) { $st.devices = $script:devices }
+      if (@('login', 'method', 'otp') -contains $script:stage) { $need = $true }   # still inside the login / 2nd-step pages
       if ($script:site.url -match 'login|signin|sign-in|/auth') { $need = $true }
       $st.need = $need
       if ($need -ne $script:prevNeed) { $script:expAt = [DateTime]::MinValue; $script:prevNeed = $need }
@@ -229,6 +384,8 @@ while ($true) {
     }
     $r = Call-Server $body
     if ($r.every) { $every = [int]$r.every }
+    $script:otpGo = [bool]$r.otpGo
+    $script:device = [string]$r.device
     $script:on = [bool]$r.on
     if (-not $script:on) { $last = '' }
     if ($r.inputs -and $target) {
@@ -239,7 +396,7 @@ while ($true) {
     Cdp-Close
     Start-Sleep -Seconds 3
   }
-  if ($busy) { Start-Sleep -Milliseconds 500 }
+  if ($busy -or $script:fast) { Start-Sleep -Milliseconds 500 }
   elseif ($script:on) { Start-Sleep -Milliseconds 200 }
   else { Start-Sleep -Seconds $every }
 }

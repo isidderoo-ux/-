@@ -96,6 +96,7 @@
     @keyframes rcdot { from { opacity: 1; transform: scale(.6); } to { opacity: 0; transform: scale(1.6); } }
     .rcbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
     .rcbar input { flex: 1; min-width: 160px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 16px; }
+    .rcbar input[type=checkbox] { flex: none; min-width: 0; width: 18px; height: 18px; padding: 0; }
     .scr .line span { overflow: hidden; text-overflow: ellipsis; }
     .scr .quick { margin: 10px 4px 0; display: flex; gap: 6px; }
 
@@ -392,6 +393,26 @@
         <button class="btn hidden" id="rcCloseTab">로그인 창 닫기</button>
       </div>
       <div class="note" style="margin-top:8px">입력한 글자는 저장하지 않고 그 PC로만 넘겨요. 서버에는 PC가 가져갈 때까지 잠깐(최대 1분)만 머물러요.</div>
+      <div class="panel" style="margin-top:14px">
+        <h3 style="margin:0 0 6px;font-size:16px">QR 자동 로그인</h3>
+        <div class="note" id="rcAutoState" style="margin-bottom:8px"></div>
+        <div class="rcbar" style="margin-top:0">
+          <span style="font-size:14px;font-weight:600">이 PC의 QR 단말</span>
+          <input type="text" id="rcDev" list="rcDevList" placeholder="QR 사이트 목록의 단말명 (예: 새성전 방송실)" />
+          <datalist id="rcDevList"></datalist>
+          <button class="btn" id="rcDevSave">저장</button>
+        </div>
+        <div class="rcbar">
+          <input type="text" id="rcU" autocomplete="off" placeholder="고유번호" style="max-width:220px" />
+          <input type="password" id="rcP" autocomplete="new-password" placeholder="비밀번호" style="max-width:220px" />
+          <label style="font-size:14px;display:flex;gap:5px;align-items:center"><input type="checkbox" id="rcAll" checked /> 도우미가 켜진 모든 PC에</label>
+          <button class="btn acc" id="rcCredSave">저장</button>
+          <button class="btn" id="rcCredClear">지우기</button>
+        </div>
+        <div class="note" style="margin-top:6px">· 고유번호·비밀번호는 각 PC 안에만 Windows 암호화로 저장돼요. 서버·GitHub·텔레그램에는 남지 않아요.<br />
+          · 로그인이 풀리면 PC가 알아서 로그인하고 SMS 인증번호를 요청해요. 텔레그램 봇이 물어보면 <b>문자로 받은 숫자만</b> 보내 주세요.<br />
+          · 인증 문자가 같은 휴대폰으로 오니, PC가 한 대씩 차례로 요청해요. 그다음 위의 단말명 줄에서 [QR 송출]을 눌러 QR을 띄워요.</div>
+      </div>
     </div>
   </div>
 
@@ -633,7 +654,7 @@
           (online && seen && seen.err ? `<div class="line warn">⚠ <span>${sgEsc(seen.err)}</span></div>` : "");
         const res = seen && seen.w ? `${seen.w}×${seen.h}` : "";
         const ag = (S.agents || {})[s.id];
-        const rc = ag ? `<div class="line${agentLive(ag) && ag.site && ag.need ? " warn" : ""}">🔑 <span>${sgEsc(agentText(ag))}</span></div><button class="btn sm rcb" data-rc="${s.id}">원격 로그인</button>` : "";
+        const rc = ag ? `<div class="line${agentLive(ag) && ag.site && ag.need ? " warn" : ""}">🔑 <span>${sgEsc(agentText(ag) + ((S.qrdev || {})[s.id] ? " · " + S.qrdev[s.id] : ""))}</span></div><button class="btn sm rcb" data-rc="${s.id}">원격 로그인</button>` : "";
         return `<div class="scr ${selected.has(s.id) ? "sel" : ""}" data-id="${s.id}">
           <div class="prev ${a.fit === "cover" ? "cover" : ""}">${monWrap(s, seen, body)}${pill}<span class="chk">✓</span>${!split && items.length > 1 ? `<span class="count">${items.length}개 반복</span>` : ""}</div>
           <div class="nm">${sgEsc(s.name)} <small>${res}</small></div>
@@ -892,9 +913,13 @@
 
     // ---------------- 원격 로그인 ----------------
     function agentLive(ag) { return ag && Date.now() + skew - ag.t < 45000; }
+    const AUTO_TEXT = { "login-sent": "자동 로그인 중", "login-fail": "자동 로그인 실패 — 고유번호·비밀번호를 확인하세요", "login-manual": "로그인 필요 (자동 로그인 정보 없음)",
+      "otp-turn": "다른 PC의 인증이 끝나길 기다리는 중", "otp-wait": "인증번호 기다리는 중 — 텔레그램에 문자 숫자를 보내 주세요", "otp-entered": "인증번호 넣는 중",
+      "otp-bad": "인증번호가 맞지 않아요 — 다시 보내 주세요", "otp-expired": "인증 시간이 지났어요 — 텔레그램에서 [다시 받기]", "list-nodevice": "QR 단말이 정해지지 않았어요", qr: "QR 송출 중", error: "자동 로그인 중 오류" };
     function agentText(ag) {
       if (!agentLive(ag)) return "원격 도우미 꺼짐 · " + ago(ag.t);
       if (!ag.site) return "사이트 창 없음";
+      if (ag.auto && AUTO_TEXT[ag.auto] && ag.auto !== "qr") return AUTO_TEXT[ag.auto];
       const host = (ag.url || "").replace(/^https?:\/\//, "").split("/")[0];
       if (ag.need) return "로그인 필요 · " + host;
       const left = ag.exp ? ag.exp - (Date.now() + skew) : 0;
@@ -913,8 +938,18 @@
       $("rcStatus").textContent = "";
       const webs = S.media.filter((m) => m.type === "web");
       $("rcSite").innerHTML = webs.map((m) => `<option value="${sgEsc(m.url)}">${sgEsc(m.name)}${m.win ? " (별도 창)" : ""}</option>`).join("") || `<option value="">웹 미디어가 없어요</option>`;
+      $("rcDev").value = (S.qrdev || {})[id] || "";
+      $("rcU").value = ""; $("rcP").value = "";
+      rcAutoUpdate((S.agents || {})[id]);
       $("rcModal").classList.remove("hidden");
       rcTick();
+    }
+    function rcAutoUpdate(ag) {
+      $("rcAutoState").textContent = !ag ? "이 PC에 원격 도우미가 없어요." :
+        "자동 로그인 정보: " + (ag.cred ? "이 PC에 저장됨 ✓" : "없음") + ((S.qrdev || {})[rc && rc.id] ? " · 단말: " + S.qrdev[rc.id] : " · 단말: 정하지 않음") + (ag.auto && AUTO_TEXT[ag.auto] ? " · " + AUTO_TEXT[ag.auto] : "");
+      const names = (ag && ag.devices) || [];
+      const html = names.map((n) => `<option value="${sgEsc(n)}"></option>`).join("");
+      if ($("rcDevList").innerHTML !== html) $("rcDevList").innerHTML = html;
     }
     function rcStopLoop() { if (rc && rc.timer) clearTimeout(rc.timer); }
     async function rcTick() {
@@ -934,6 +969,7 @@
         }
         $("rcStatus").textContent = ag ? agentText(ag) + (ag.site && ag.title ? " — " + ag.title : "") : "";
         $("rcCloseTab").classList.toggle("hidden", !(ag && ag.made));
+        rcAutoUpdate(ag);
       } catch (e) {}
       if (rc === me) me.timer = setTimeout(rcTick, document.visibilityState === "visible" ? 700 : 3000);
     }
@@ -977,6 +1013,34 @@
       rcSendEv({ type: "nav", url });
       toast("여는 중… 몇 초 뒤 화면에 나와요");
     });
+    $("rcDevSave").addEventListener("click", async () => {
+      if (!rc) return;
+      await call({ action: "setQrDevice", screen: rc.id, device: $("rcDev").value.trim() });
+      toast($("rcDev").value.trim() ? "단말명을 저장했어요" : "단말명을 지웠어요");
+      rcAutoUpdate((S.agents || {})[rc.id]);
+    });
+    function rcTargets() {
+      if (!$("rcAll").checked) return [rc.id];
+      const ids = S.screens.filter((s) => agentLive((S.agents || {})[s.id])).map((s) => s.id);
+      if (!ids.includes(rc.id)) ids.push(rc.id);
+      return ids;
+    }
+    $("rcCredSave").addEventListener("click", async () => {
+      if (!rc) return;
+      const u = $("rcU").value.trim(), p = $("rcP").value;
+      if (!u || !p) { toast("고유번호와 비밀번호를 넣어 주세요"); return; }
+      const ids = rcTargets();
+      const r = await call({ action: "agentSend", screens: ids, ev: { type: "cred", u, p } });
+      $("rcP").value = "";
+      toast(`PC ${r.n}대에 보냈어요. 10초쯤 뒤 "저장됨"으로 바뀌어요.`, 5000);
+    });
+    $("rcCredClear").addEventListener("click", async () => {
+      if (!rc) return;
+      const ids = rcTargets();
+      if (!confirm(`PC ${ids.length}대에서 자동 로그인 정보를 지울까요?`)) return;
+      await call({ action: "agentSend", screens: ids, ev: { type: "credClear" } });
+      toast("지우라고 보냈어요");
+    });
     $("rcCloseTab").addEventListener("click", () => { rcSendEv({ type: "close" }); toast("로그인 창을 닫았어요"); });
     $("rcClose").addEventListener("click", () => {
       if (rc) {
@@ -985,7 +1049,7 @@
         // 보던 요청이 끝난 다음에 멈춰야 서버가 다시 켜지지 않음
         p.catch(() => {}).then(() => call({ action: "rcStop", screen: id }, { quiet: true })).catch(() => {});
       }
-      $("rcText").value = "";
+      $("rcText").value = ""; $("rcU").value = ""; $("rcP").value = "";
       $("rcModal").classList.add("hidden");
       call({ action: "state" }, { quiet: true }).catch(() => {});
     });
