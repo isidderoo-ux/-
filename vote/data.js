@@ -1,6 +1,6 @@
 // =====================================================================
 //  사연 투표 + 결과 레이스 — 설정 파일
-//  · 사연 8개의 제목/내용/이름을 아래 STORIES 에 넣으세요.
+//  · 사연 8개(처음 기본값)의 제목/내용/이름을 아래 STORIES 에 넣으세요. 인원 수는 결과 화면 [✏️ 사연 수정]에서 2~10명으로 바꿀 수 있어요.
 //  · 얼굴 사진은 이 저장소(공개)에 올리지 않습니다.
 //    결과 화면(race.html)을 띄울 노트북에서 직접 사진을 골라 넣으면 그 노트북에만 저장돼요.
 //  · 여기 내용은 "기본 주제"(주소에 ?t= 가 없을 때)입니다.
@@ -52,7 +52,8 @@ const STORIES = [
 const TOPIC = (new URLSearchParams(location.search).get("t") || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
 const topicKey = (k) => (TOPIC ? `${k}.${TOPIC}` : k);   // localStorage 키
 const withTopic = (url, id = TOPIC) => url + (id ? `?t=${id}` : "");
-const COLORS = STORIES.map((s) => s.color);
+const COLORS = [...STORIES.map((s) => s.color), "#84cc16", "#92400e"]; // 9·10번 색 추가
+const MAX_COUNT = 10; // 인원 수는 2~10명 (결과 화면 [✏️ 수정]에서 조절)
 const ITEM = TOPIC ? "후보" : "사연";
 let topicInfo = null;
 
@@ -63,6 +64,14 @@ function setCount(n) {
     const id = STORIES.length + 1;
     STORIES.push({ id, name: `후보 ${id}`, title: "", text: "", color: COLORS[(id - 1) % COLORS.length], photo: "" });
   }
+}
+// 서버에서 받은 인원 수 반영 (기본 주제). 바뀌었으면 true
+function applyCount(n) {
+  n = Number(n);
+  if (!(n >= 2 && n <= MAX_COUNT) || n === STORIES.length) return false;
+  setCount(n);
+  try { localStorage.setItem(topicKey("vote.count"), String(n)); } catch (e) {}
+  return true;
 }
 // 서버에서 받은 주제 정보 반영. 후보 수가 바뀌었으면 true
 function applyTopic(t) {
@@ -78,6 +87,8 @@ function applyTopic(t) {
 if (TOPIC) {
   STORIES.length = 0; // 기본 주제의 사연은 쓰지 않음
   try { applyTopic(JSON.parse(localStorage.getItem(topicKey("vote.topic")) || "null")); } catch (e) {}
+} else {
+  try { applyCount(localStorage.getItem("vote.count")); } catch (e) {} // 지난번에 받은 인원 수
 }
 
 // 서버와 주고받는 공통 함수
