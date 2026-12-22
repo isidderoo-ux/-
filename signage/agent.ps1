@@ -11,7 +11,7 @@
 # Keep this file ASCII only: Windows PowerShell 5.1 reads files without BOM in the local code page.
 
 $ErrorActionPreference = 'Stop'
-$Ver = '3'
+$Ver = '4'
 $Server = $env:SG_URL
 $Screen = $env:SG_SCREEN
 $Key = $env:SG_KEY
@@ -299,6 +299,8 @@ function Auto-Step($act) {
       if (-not $script:otpGo) { $script:fast = $true; return 'otp-turn' }
       if ($script:tGet -eq $Never) { $script:tGet = $now }
       if ($script:resend) {
+        # the site refuses a new code within a minute of the last request
+        if (($now - $script:tGet).TotalSeconds -lt 65) { $script:fast = $true; return 'otp-wait' }
         Click-Mark 'resend' | Out-Null
         $script:tGet = $now; $script:tCode = $Never; $script:resend = $false; $script:code = ''
         return 'otp-wait'

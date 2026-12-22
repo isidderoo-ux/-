@@ -891,6 +891,7 @@ function agentSend(d) {
 
 /** 같은 휴대폰으로 인증 문자가 오니, 인증번호 요청은 PC 한 대씩 차례로 */
 const OTP_SEC = 600;
+const OTP_GAP_MS = 70 * 1000; // 사이트가 1분 안에 다시 요청하면 막아서, PC 사이 요청 간격을 70초 이상 둠
 function otpTurn(scr, info, prev) {
   const c = cache();
   const sid = scr.id;
@@ -901,11 +902,13 @@ function otpTurn(scr, info, prev) {
     return false;
   }
   if (info.auto === "otp-turn" && (!turn || turn === sid)) {
+    if (turn !== sid && Date.now() - Number(c.get("otp_last") || 0) < OTP_GAP_MS) return false; // 앞 요청과 70초 띄우기
     c.put("otp_turn", sid, OTP_SEC + 60);
     return true;
   }
   if (turn === sid) {
     if (info.auto === "otp-wait" && prev.auto !== "otp-wait" && prev.auto !== "otp-bad") {
+      c.put("otp_last", String(Date.now()), 3600); // 방금 인증번호를 요청함
       tgBroadcast("📩 " + scr.name + " PC가 인증번호를 요청했어요.\n방금 온 문자의 숫자만 이 채팅에 보내 주세요. (10분 안에)",
         [[{ text: "🔁 인증번호 다시 받기", callback_data: "or|" + sid }, { text: "🔑 원격 로그인", web_app: { url: ADMIN_PAGE + "?rc=" + sid } }]]);
     } else if (info.auto === "otp-bad" && prev.auto !== "otp-bad") {
