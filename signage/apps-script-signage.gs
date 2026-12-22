@@ -92,6 +92,8 @@ function doPost(e) {
     if (d.action === "rcView") return json(rcView(d));
     if (d.action === "rcInput") return json(rcInput(d));
     if (d.action === "rcStop") return json(rcStop(d));
+    if (d.action === "setQrDevice") return json(withLock(() => setQrDevice(d)));
+    if (d.action === "agentSend") return json(agentSend(d));
     return json({ ok: false, error: "unknown" });
   } catch (err) {
     return json({ ok: false, error: String(err) });
@@ -283,7 +285,7 @@ function adminState() {
     if (t) seen[s.id] = { t: t, old: true };
   });
   return { ok: true, screens: st.screens, media: st.media, assign: st.assign, seen: seen, now: Date.now(), maxUploadMb: MAX_UPLOAD_MB, maxBigMb: MAX_BIG_MB,
-    tg: tgInfo(), schedules: st.schedules || [], slot: slotMedia(st) ? st.slot : "", agents: agentInfo(st), agentKey: agentKey(), clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
+    tg: tgInfo(), schedules: st.schedules || [], slot: slotMedia(st) ? st.slot : "", agents: agentInfo(st), agentKey: agentKey(), qrdev: st.qrdev || {}, clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
 }
 
 function screenIds(st, d) {
@@ -530,6 +532,7 @@ function saveScreens(d) {
     if (!used[id]) delete st.assign[id];
   });
   st.screens = screens;
+  Object.keys(st.qrdev || {}).forEach((id) => { if (!used[id]) delete st.qrdev[id]; });
   (st.schedules || []).forEach((sc) => (sc.screens = sc.screens.filter((id) => used[id])));
   saveState(st);
   return adminState();
@@ -818,9 +821,14 @@ function agentPoll(d) {
   const c = cache();
   const s = d.st || {};
   const info = { t: Date.now(), site: !!s.site, url: safe(s.url, 300), title: safe(s.title, 100), need: !!s.need,
-    exp: Number(s.exp) || 0, ver: safe(s.ver, 20) };
+    exp: Number(s.exp) || 0, ver: safe(s.ver, 20), made: !!s.made, cred: !!s.cred, auto: safe(s.auto, 20),
+    devices: Array.isArray(s.devices) ? s.devices.slice(0, 30).map((x) => safe(x, 40)).filter(String) : undefined };
+  const prevRaw = c.get("ag_" + sid);
+  const prev = prevRaw ? JSON.parse(prevRaw) : {};
+  if (!info.devices && prev.devices) info.devices = prev.devices; // 목록 화면을 벗어나도 단말 이름은 기억
   c.put("ag_" + sid, JSON.stringify(info), 21600);
   agentNotify(scr, info);
+  const otpGo = otpTurn(scr, info, prev);
   const on = !!c.get("rc_on_" + sid);
   if (on && d.shot && d.shot.img) {
     const img = String(d.shot.img);
@@ -831,7 +839,7 @@ function agentPoll(d) {
     c.putAll(parts, 120);
   }
   let inputs = [];
-  if (on) {
+  {
     const v = c.get("rc_in_" + sid);
     if (v) {
       const lock = LockService.getScriptLock();
@@ -840,7 +848,82 @@ function agentPoll(d) {
       }
     }
   }
-  return { ok: true, on: on, inputs: inputs, every: AGENT_EVERY_SEC };
+  return { ok: true, on: on, inputs: inputs, every: AGENT_EVERY_SEC, otpGo: otpGo, device: (st.qrdev || {})[sid] || "" };
+}
+
+/** 관리 페이지 › 화면별 QR 단말 이름 (QR 사이트 목록에서 이 PC가 [QR 송출]을 누를 줄) */
+function setQrDevice(d) {
+  const st = getState();
+  const sid = String(d.screen || "");
+  if (!st.screens.some((x) => x.id === sid)) return { ok: false, error: "noscreen" };
+  st.qrdev = st.qrdev || {};
+  const name = safe(d.device, 40);
+  if (name) st.qrdev[sid] = name; else delete st.qrdev[sid];
+  saveState(st);
+  return adminState();
+}
+
+/** 도우미에게 보낼 것을 줄에 넣음 (원격 입력, 텔레그램 인증번호, 자동 로그인 정보) */
+function agentQueue(sid, ev) {
+  const c = cache();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return false;
+  try {
+    const q = JSON.parse(c.get("rc_in_" + sid) || "[]");
+    q.push(ev);
+    c.put("rc_in_" + sid, JSON.stringify(q.slice(-30)), 60); // 비밀번호·인증번호가 있을 수 있어 짧게만 둠
+  } finally { lock.releaseLock(); }
+  return true;
+}
+/** 관리 페이지 › 자동 로그인 정보 저장/지우기 (PC 안에만 Windows 암호화로 저장, 서버에는 남기지 않음) */
+function agentSend(d) {
+  const st = getState();
+  const ids = (Array.isArray(d.screens) ? d.screens : []).map(String).filter((id) => st.screens.some((x) => x.id === id));
+  const e = d.ev || {};
+  let ev = null;
+  if (e.type === "cred" && e.u && e.p) ev = { type: "cred", u: String(e.u).slice(0, 100), p: String(e.p).slice(0, 100) };
+  else if (e.type === "credClear") ev = { type: "credClear" };
+  else if (e.type === "otpResend") ev = { type: "otpResend" };
+  if (!ids.length || !ev) return { ok: false, error: "bad" };
+  ids.forEach((id) => agentQueue(id, ev));
+  return { ok: true, n: ids.length };
+}
+
+/** 같은 휴대폰으로 인증 문자가 오니, 인증번호 요청은 PC 한 대씩 차례로 */
+const OTP_SEC = 600;
+function otpTurn(scr, info, prev) {
+  const c = cache();
+  const sid = scr.id;
+  const turn = c.get("otp_turn");
+  const otpState = /^otp/.test(info.auto);
+  if (turn === sid && !otpState) {
+    c.remove("otp_turn"); // 인증을 마침 ("다시 로그인됐어요" 알림은 agentNotify 가 보냄)
+    return false;
+  }
+  if (info.auto === "otp-turn" && (!turn || turn === sid)) {
+    c.put("otp_turn", sid, OTP_SEC + 60);
+    return true;
+  }
+  if (turn === sid) {
+    if (info.auto === "otp-wait" && prev.auto !== "otp-wait" && prev.auto !== "otp-bad") {
+      tgBroadcast("📩 " + scr.name + " PC가 인증번호를 요청했어요.\n방금 온 문자의 숫자만 이 채팅에 보내 주세요. (10분 안에)",
+        [[{ text: "🔁 인증번호 다시 받기", callback_data: "or|" + sid }, { text: "🔑 원격 로그인", web_app: { url: ADMIN_PAGE + "?rc=" + sid } }]]);
+    } else if (info.auto === "otp-bad" && prev.auto !== "otp-bad") {
+      tgBroadcast("❌ " + scr.name + " PC: 인증번호가 맞지 않은 것 같아요. 다시 보내 주세요.", [[{ text: "🔁 인증번호 다시 받기", callback_data: "or|" + sid }]]);
+    } else if (info.auto === "otp-expired" && prev.auto !== "otp-expired") {
+      tgBroadcast("⌛ " + scr.name + " PC: 인증 시간이 지났어요.", [[{ text: "🔁 인증번호 다시 받기", callback_data: "or|" + sid }]]);
+    }
+    return true;
+  }
+  return false;
+}
+/** 텔레그램에 숫자만 보내면 → 지금 인증번호를 기다리는 PC에 입력 */
+function tgOtp(chat, code) {
+  const sid = cache().get("otp_turn");
+  const scr = sid ? getState().screens.filter((x) => x.id === sid)[0] : null;
+  if (!scr) return tgSend(chat, "지금 인증번호를 기다리는 PC가 없어요.");
+  agentQueue(sid, { type: "otp", code: code });
+  return tgSend(chat, "⌨ " + scr.name + " PC에 인증번호를 넣는 중이에요. 10~20초 뒤 결과를 알려 드릴게요.");
 }
 
 /** 로그인이 풀리면, 곧 만료되면 텔레그램으로 알림 */
@@ -853,10 +936,11 @@ function agentNotify(scr, info) {
   const kb = [[{ text: "🔑 원격 로그인", web_app: { url: ADMIN_PAGE + "?rc=" + scr.id } }]];
   if (need && !was) {
     p.setProperty(key, "1");
-    tgBroadcast("⚠ " + scr.name + " PC: 사이트 로그인이 풀렸어요.\n아래 버튼을 눌러 그 PC 화면을 보면서 다시 로그인하세요.", kb);
+    tgBroadcast(info.cred ? "⚠ " + scr.name + " PC: 사이트 로그인이 풀려서 자동으로 다시 로그인하는 중이에요. 곧 인증번호를 물어볼게요."
+      : "⚠ " + scr.name + " PC: 사이트 로그인이 풀렸어요.\n아래 버튼을 눌러 그 PC 화면을 보면서 다시 로그인하세요.", kb);
   } else if (!need && was && info.site) {
     p.deleteProperty(key);
-    tgBroadcast("✅ " + scr.name + " PC: 다시 로그인됐어요.");
+    tgBroadcast("✅ " + scr.name + " PC: 다시 로그인됐어요." + ((getState().qrdev || {})[scr.id] ? " QR 송출 화면으로 넘어가요." : ""));
   }
   // 만료 30분 전 한 번 알림
   if (!need && info.exp && info.exp - Date.now() < 30 * 60000 && info.exp > Date.now()) {
@@ -910,16 +994,8 @@ function rcInput(d) {
   else if (e.type === "nav" && /^https:\/\//.test(String(e.url || ""))) ev = { type: "nav", url: String(e.url).slice(0, 1000) };
   else if (["back", "reload", "close"].indexOf(e.type) >= 0) ev = { type: e.type };
   if (!ev || (ev.type === "text" && !ev.t)) return { ok: false, error: "bad" };
-  const c = cache();
-  c.put("rc_on_" + sid, "1", RC_IDLE_SEC);
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) return { ok: false, error: "busy" };
-  try {
-    const q = JSON.parse(c.get("rc_in_" + sid) || "[]");
-    q.push(ev);
-    c.put("rc_in_" + sid, JSON.stringify(q.slice(-30)), 60); // 비밀번호·인증번호가 있을 수 있어 짧게만 둠
-  } finally { lock.releaseLock(); }
-  return { ok: true };
+  cache().put("rc_on_" + sid, "1", RC_IDLE_SEC);
+  return agentQueue(sid, ev) ? { ok: true } : { ok: false, error: "busy" };
 }
 function rcStop(d) {
   const sid = rcScreen(d);
@@ -1102,6 +1178,7 @@ function tgOnMessage(m) {
     return tgMenu(chat);
   }
   if (!tgUsers()[uid]) return tgSend(chat, "동해 PC 사이니지 봇이에요.\n쓰려면 먼저 등록해 주세요:  /login 관리자번호");
+  if (/^\d{4,8}$/.test(text)) return tgOtp(chat, text);
   if (/^\/logout/.test(text)) {
     withLock(() => { const u = tgUsers(); delete u[uid]; tgSaveUsers(u); return {}; });
     return tgSend(chat, "등록을 해제했어요.");
@@ -1287,6 +1364,10 @@ function tgOnCallback(q) {
     const kb = tgScreenKb("go", dst.id);
     if (dst.type === "image" && res.slot !== dst.id) kb.splice(kb.length - 1, 0, [{ text: "⭐ 이걸 QR 자리로 정하기", callback_data: "sl|" + dst.id }]);
     return tgEdit(chat, msgId, tgReplacedText(dst.name, res.usage), kb);
+  }
+  if (act === "or") {
+    agentQueue(p[1], { type: "otpResend" });
+    return answer("인증번호를 다시 요청할게요. 새 문자의 숫자를 보내 주세요.");
   }
   if (act === "sl") {
     const res = withLock(() => setSlot({ id: p[1] }));
