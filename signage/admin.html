@@ -487,6 +487,10 @@
   <script src="common.js?v=8"></script>
   <script>
     const $ = (id) => document.getElementById(id);
+    // 1시간 동안 아무것도 안 누르면 자동 로그아웃 (켜 둔 채 자리를 비워도 안전하게)
+    const IDLE_MS = 60 * 60 * 1000;
+    let lastAct = Number(sessionStorage.getItem("sg.act") || 0) || Date.now();
+    if (Date.now() - lastAct > IDLE_MS) { sessionStorage.removeItem("sg.pin"); sessionStorage.removeItem("sg.tg"); lastAct = Date.now(); }
     let PIN = sessionStorage.getItem("sg.pin") || "";
     // 텔레그램 미니앱으로 열리면 텔레그램이 서명한 사용자 정보가 주소 뒤(#tgWebAppData=…)에 붙어 와요 → 번호 없이 로그인
     let TG = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData") || sessionStorage.getItem("sg.tg") || "";
@@ -588,6 +592,16 @@
     $("btnLogin").addEventListener("click", () => login($("pin").value.trim()));
     $("pin").addEventListener("keydown", (e) => { if (e.key === "Enter") login($("pin").value.trim()); });
     $("btnLogout").addEventListener("click", () => { TG = ""; sessionStorage.removeItem("sg.tg"); logout(); });
+    const touch = () => { const now = Date.now(); if (now - lastAct > 15000) sessionStorage.setItem("sg.act", String(now)); lastAct = now; };
+    ["pointerdown", "keydown", "wheel", "touchstart"].forEach((t) => document.addEventListener(t, touch, { passive: true, capture: true }));
+    touch(); sessionStorage.setItem("sg.act", String(lastAct));
+    setInterval(() => {
+      if ($("app").classList.contains("hidden") || uploading || Date.now() - lastAct < IDLE_MS) return;
+      if (!$("rcModal").classList.contains("hidden")) $("rcClose").click(); // 원격 창도 닫음
+      document.querySelectorAll(".modal").forEach((m) => m.classList.add("hidden"));
+      TG = ""; sessionStorage.removeItem("sg.tg");
+      logout("1시간 동안 사용하지 않아서 자동으로 로그아웃했어요. 관리자 번호를 다시 넣어 주세요.");
+    }, 30000);
 
     function startRefresh() {
       clearInterval(refreshTimer);
