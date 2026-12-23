@@ -11,7 +11,7 @@
 # Keep this file ASCII only: Windows PowerShell 5.1 reads files without BOM in the local code page.
 
 $ErrorActionPreference = 'Stop'
-$Ver = '6'
+$Ver = '7'
 $Server = $env:SG_URL
 $Screen = $env:SG_SCREEN
 $Key = $env:SG_KEY
@@ -361,7 +361,7 @@ function Auto-Step($act) {
     }
     'list' {
       $script:devices = @($g.names)
-      if ($script:made) { return 'list' }          # opened only to log in: leave the button alone
+      if ($script:made -or $script:prepTab) { return 'list' }          # opened only to log in: leave the button alone
       if (-not $g.found) { return 'list-nodevice' }
       if (($now - $script:tQr).TotalSeconds -lt 90) { return 'qr' }
       $before = @(Get-Pages | ForEach-Object { $_.id })
@@ -412,6 +412,28 @@ function Try-Update {
   } catch {}
 }
 
+# ---- log in ahead ----
+# The server names a login site that a schedule will open within 30 minutes. The helper opens it in a
+# tab behind the signage (nothing changes on screen), logs in there, and closes the tab again: the login
+# stays in Chrome, so at the scheduled time the QR page opens already logged in.
+$script:prep = ''; $script:prepKey = ''; $script:prepDone = ''; $script:prepTab = ''; $script:prepAt = $Never
+function Open-PrepTab($url) {
+  $v = Invoke-RestMethod -Uri ('http://127.0.0.1:' + $Port + '/json/version') -TimeoutSec 5
+  Cdp-Connect $v.webSocketDebuggerUrl
+  $t = Cdp 'Target.createTarget' @{ url = [string]$url; background = $true }
+  Cdp-Close
+  $script:prepTab = [string]$t.targetId
+  $script:prepAt = Get-Date
+}
+function Close-PrepTab($done) {
+  if ($script:prepTab) {
+    try { Invoke-RestMethod -Uri ('http://127.0.0.1:' + $Port + '/json/close/' + $script:prepTab) -TimeoutSec 5 | Out-Null } catch {}
+    Cdp-Close
+  }
+  $script:prepTab = ''
+  if ($done) { $script:prepDone = $script:prepKey }
+}
+
 # ---- main loop ----
 $every = 10
 $script:on = $false
@@ -425,11 +447,14 @@ while ($true) {
   try {
     $pages = Get-Pages
     if ($script:made -and -not ($pages | Where-Object { $_.id -eq $script:made })) { $script:made = '' }
+    if ($script:prepTab -and -not ($pages | Where-Object { $_.id -eq $script:prepTab })) { $script:prepTab = '' }
+    $others = @($pages | Where-Object { $_.id -ne $script:prepTab -and $_.url -notlike ('*' + $Player + '*') -and $_.url -notlike 'devtools*' -and $_.url -notlike 'chrome*' -and $_.url -ne 'about:blank' })
+    # the schedule has started (its window is open) or the time has passed: the hidden tab is no longer needed
+    if ($script:prepTab -and ($others.Count -gt 0 -or -not $script:prep -or ((Get-Date) - $script:prepAt).TotalMinutes -gt 40)) { Close-PrepTab $false; $pages = Get-Pages }
     $script:site = $null
     if ($script:made) { $script:site = $pages | Where-Object { $_.id -eq $script:made } | Select-Object -First 1 }
-    if (-not $script:site) {
-      $script:site = $pages | Where-Object { $_.url -notlike ('*' + $Player + '*') -and $_.url -notlike 'devtools*' -and $_.url -notlike 'chrome*' -and $_.url -ne 'about:blank' } | Select-Object -First 1
-    }
+    if (-not $script:site -and $script:prepTab) { $script:site = $pages | Where-Object { $_.id -eq $script:prepTab } | Select-Object -First 1 }
+    if (-not $script:site -and $others.Count -gt 0) { $script:site = $others[0] }
     $target = $script:site
     if (-not $target) { $target = $pages | Select-Object -First 1 }
     $st = @{ site = [bool]$script:site; ver = $Ver; made = [bool]$script:made; cred = (Test-Path $CredFile) }
@@ -450,6 +475,12 @@ while ($true) {
       if ($need -ne $script:prevNeed) { $script:expAt = [DateTime]::MinValue; $script:prevNeed = $need }
       $st.exp = 0
       if (-not $need) { $st.exp = Login-Exp $script:site.url }
+      if ($script:prepTab -and $script:site.id -eq $script:prepTab) {
+        $st.prep = $true
+        # logged in (or nothing this PC can do on its own): close the hidden tab, the login stays in Chrome
+        $settled = ((Get-Date) - $script:prepAt).TotalSeconds -gt 8 -and (Eval 'document.readyState') -eq 'complete'
+        if ($settled -and (-not $need -or @('login-manual', 'login-fail') -contains $st.auto)) { Close-PrepTab $true }
+      }
     }
     $body = @{ action = 'agent'; screen = $Screen; key = $Key; st = $st }
     if ($script:on -and $target) {
@@ -464,6 +495,11 @@ while ($true) {
     if ($r.every) { $every = [int]$r.every }
     $script:otpGo = [bool]$r.otpGo
     $script:device = [string]$r.device
+    $script:prep = [string]$r.prep
+    if ($r.prepKey) { $script:prepKey = [string]$r.prepKey }
+    if ($script:prep -and -not $script:prepTab -and -not $script:site -and $script:prepKey -ne $script:prepDone) {
+      try { Open-PrepTab $script:prep; $busy = $true } catch {}
+    }
     $script:on = [bool]$r.on
     if (-not $script:on) { $last = '' }
     if ($r.inputs -and $target) {
