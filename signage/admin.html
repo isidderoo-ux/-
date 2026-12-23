@@ -921,7 +921,9 @@
     function agentText(ag) {
       if (!agentLive(ag)) return "원격 도우미 꺼짐 · " + ago(ag.t);
       if (!ag.site) return "사이트 창 없음";
-      if (ag.auto && AUTO_TEXT[ag.auto] && ag.auto !== "qr") return AUTO_TEXT[ag.auto];
+      const pre = ag.prep ? `예약 ${ag.prepAt || ""} 전 미리 로그인 · ` : "";
+      if (ag.auto && AUTO_TEXT[ag.auto] && ag.auto !== "qr") return pre + AUTO_TEXT[ag.auto];
+      if (pre) return pre + (ag.need ? "로그인 중" : "로그인됨");
       const host = (ag.url || "").replace(/^https?:\/\//, "").split("/")[0];
       if (ag.need) return "로그인 필요 · " + host;
       const left = ag.exp ? ag.exp - (Date.now() + skew) : 0;

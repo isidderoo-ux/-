@@ -824,7 +824,9 @@ function agentPoll(d) {
   const s = d.st || {};
   const info = { t: Date.now(), site: !!s.site, url: safe(s.url, 300), title: safe(s.title, 100), need: !!s.need,
     exp: Number(s.exp) || 0, ver: safe(s.ver, 20), made: !!s.made, cred: !!s.cred, auto: safe(s.auto, 20),
-    devices: Array.isArray(s.devices) ? s.devices.slice(0, 30).map((x) => safe(x, 40)).filter(String) : undefined };
+    devices: Array.isArray(s.devices) ? s.devices.slice(0, 30).map((x) => safe(x, 40)).filter(String) : undefined, prep: !!s.prep };
+  const prep = prepFor(st, sid);
+  if (info.prep && prep) info.prepAt = prep.occ.slice(11);
   const prevRaw = c.get("ag_" + sid);
   const prev = prevRaw ? JSON.parse(prevRaw) : {};
   if (!info.devices && prev.devices) info.devices = prev.devices; // 목록 화면을 벗어나도 단말 이름은 기억
@@ -850,7 +852,34 @@ function agentPoll(d) {
       }
     }
   }
-  return { ok: true, on: on, inputs: inputs, every: AGENT_EVERY_SEC, otpGo: otpGo, device: (st.qrdev || {})[sid] || "" };
+  return { ok: true, on: on, inputs: inputs, every: AGENT_EVERY_SEC, otpGo: otpGo, device: (st.qrdev || {})[sid] || "",
+    prep: prep ? prep.url : "", prepKey: prep ? prep.occ : "" };
+}
+
+/**
+ * 미리 로그인: 이 화면에 PREP_MIN 분 안에 시작하는 예약이 있고 그 예약에 별도 창(로그인 사이트)이 있으면
+ * 그 주소를 도우미에게 알려 줌. 도우미는 보이지 않는 뒤쪽 탭에서 미리 로그인해 두고, 예약 시각엔 QR이 바로 뜸.
+ */
+const PREP_MIN = 30;
+function prepFor(st, sid) {
+  const p = nowParts(), f = nowParts(-PREP_MIN * 60000);
+  const nowStr = p.date + " " + p.time, futStr = f.date + " " + f.time;
+  const byId = {};
+  st.media.forEach((m) => (byId[m.id] = m));
+  const winUrls = (a) => zonesOf(a || {}).reduce((acc, z) => acc.concat(z.items || []), [])
+    .map((it) => byId[it.m]).filter((m) => m && m.win && m.type === "web").map((m) => m.url);
+  const showing = st.assign[sid] && !st.assign[sid].off ? winUrls(st.assign[sid]) : [];
+  let best = null;
+  (st.schedules || []).filter((sc) => sc.on && (sc.screens || []).indexOf(sid) >= 0 && sc.show && !sc.show.off).forEach((sc) => {
+    [p, f].forEach((q) => {
+      const ok = sc.date ? sc.date === q.date : (sc.days || []).indexOf(q.dow) >= 0;
+      const occ = q.date + " " + sc.time;
+      if (!ok || occ <= nowStr || occ > futStr) return;
+      const url = winUrls(sc.show).filter((u) => showing.indexOf(u) < 0)[0];
+      if (url && (!best || occ < best.occ)) best = { occ: occ, url: url };
+    });
+  });
+  return best;
 }
 
 /** 관리 페이지 › 화면별 QR 단말 이름 (QR 사이트 목록에서 이 PC가 [QR 송출]을 누를 줄) */
@@ -962,11 +991,13 @@ function agentNotify(scr, info) {
   const kb = [[{ text: "🔑 원격 로그인", web_app: { url: ADMIN_PAGE + "?rc=" + scr.id } }]];
   if (need && !was) {
     p.setProperty(key, "1");
-    tgBroadcast(info.cred ? "⚠ " + scr.name + " PC: 사이트 로그인이 풀려서 자동으로 다시 로그인하는 중이에요. 곧 인증번호를 물어볼게요."
+    if (info.prep) tgBroadcast("🔑 " + scr.name + " PC: " + (info.prepAt ? info.prepAt + " " : "") + "QR 예약 전에 화면 뒤에서 미리 로그인하는 중이에요." + (info.cred ? " 곧 인증번호를 물어볼게요." : ""), kb);
+    else tgBroadcast(info.cred ? "⚠ " + scr.name + " PC: 사이트 로그인이 풀려서 자동으로 다시 로그인하는 중이에요. 곧 인증번호를 물어볼게요."
       : "⚠ " + scr.name + " PC: 사이트 로그인이 풀렸어요.\n아래 버튼을 눌러 그 PC 화면을 보면서 다시 로그인하세요.", kb);
   } else if (!need && was && info.site) {
     p.deleteProperty(key);
-    tgBroadcast("✅ " + scr.name + " PC: 다시 로그인됐어요." + ((getState().qrdev || {})[scr.id] ? " QR 송출 화면으로 넘어가요." : ""));
+    if (info.prep) tgBroadcast("✅ " + scr.name + " PC: 미리 로그인됐어요. " + (info.prepAt ? info.prepAt + " " : "") + "예약 시각에 QR이 바로 떠요.");
+    else tgBroadcast("✅ " + scr.name + " PC: 다시 로그인됐어요." + ((getState().qrdev || {})[scr.id] ? " QR 송출 화면으로 넘어가요." : ""));
   }
   // 만료 30분 전 한 번 알림
   if (!need && info.exp && info.exp - Date.now() < 30 * 60000 && info.exp > Date.now()) {
