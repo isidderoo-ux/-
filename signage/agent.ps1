@@ -11,7 +11,7 @@
 # Keep this file ASCII only: Windows PowerShell 5.1 reads files without BOM in the local code page.
 
 $ErrorActionPreference = 'Stop'
-$Ver = '7'
+$Ver = '8'
 $Server = $env:SG_URL
 $Screen = $env:SG_SCREEN
 $Key = $env:SG_KEY
@@ -246,7 +246,12 @@ return {stage:'other'};
 function Mark-Point($k) {
   return Eval ("(function(){var e=document.querySelector('[data-sgk=" + $k + "]');if(!e)return null;e.scrollIntoView({block:'center'});var r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()")
 }
+# In the hidden tab (log in ahead) Chrome does not deliver mouse and keyboard input to a tab that is
+# not on screen, so there the helper clicks and fills with page script instead.
+$script:jsOnly = $false
+$JsClick = "(function(k){var e=document.querySelector('[data-sgk='+k+']');if(!e)return false;['pointerdown','mousedown','pointerup','mouseup'].forEach(function(t){try{e.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window}))}catch(x){}});if(e.focus)e.focus();e.click();return true})"
 function Click-Mark($k) {
+  if ($script:jsOnly) { return [bool](Eval ($JsClick + "('" + $k + "')")) }
   $pt = Mark-Point $k
   if (-not $pt) { return $false }
   Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = [double]$pt.x; y = [double]$pt.y } | Out-Null
@@ -265,6 +270,12 @@ $FillJs = @'
     e.dispatchEvent(new Event('input', {bubbles: true})); e.dispatchEvent(new Event('change', {bubbles: true}));
   };
   if (mode === 'check') return e.value === t ? 'same' : 'diff';
+  if (mode === 'js') {
+    e.focus(); setv(t);
+    ['keydown', 'keyup'].forEach(function(n){ try { e.dispatchEvent(new KeyboardEvent(n, {bubbles: true, key: 'a'})); } catch (x) {} });
+    e.dispatchEvent(new Event('blur', {bubbles: false})); e.dispatchEvent(new FocusEvent('focusout', {bubbles: true}));
+    return e.value === t ? 'ok' : 'left';
+  }
   if (mode === 'clear') { e.focus(); setv(''); if (e.select) e.select(); return e.value === '' ? 'empty' : 'left'; }
   if (e.value !== t) { setv(t); return 'fixed'; }
   return 'ok';
@@ -272,6 +283,7 @@ $FillJs = @'
 '@
 function Fill-Mark($k, $text) {
   $t = ConvertTo-Json ([string]$text) -Compress
+  if ($script:jsOnly) { return (Eval ($FillJs + "('" + $k + "'," + $t + ",'js')")) }
   # a real click first: Chrome hides a saved value from the page until a person touches the field,
   # and some sites keep the login button disabled until then
   Click-Mark $k | Out-Null
@@ -286,6 +298,7 @@ function Fill-Mark($k, $text) {
 }
 
 function Type-Mark($k, $text) {
+  if ($script:jsOnly) { return ((Fill-Mark $k $text) -eq 'ok') }
   $okf = Eval ("(function(){var e=document.querySelector('[data-sgk=" + $k + "]');if(!e)return false;e.focus();if(e.select)e.select();return true})()")
   if (-not $okf) { return $false }
   Cdp 'Input.insertText' @{ text = [string]$text } | Out-Null
@@ -316,7 +329,11 @@ function Auto-Step($act) {
       Fill-Mark 'pass' $c.p | Out-Null
       Start-Sleep -Milliseconds 300
       $offJs = "(function(){var b=document.querySelector('[data-sgk=login]');return !!(b&&(b.disabled||b.getAttribute('aria-disabled')==='true'))})()"
-      for ($i = 0; $i -lt 3 -and (Eval $offJs); $i++) {
+      if ($script:jsOnly -and (Eval $offJs)) {
+        # hidden tab: no real input possible; the fields hold the right values, so enable the button
+        Eval "(function(){var b=document.querySelector('[data-sgk=login]');if(b){b.disabled=false;b.removeAttribute('aria-disabled')}})()" | Out-Null
+      }
+      for ($i = 0; $i -lt 3 -and -not $script:jsOnly -and (Eval $offJs); $i++) {
         # login still disabled: leave the field with Tab (some sites check on blur), then touch both fields again
         Cdp 'Input.dispatchKeyEvent' @{ type = 'keyDown'; key = 'Tab'; code = 'Tab'; windowsVirtualKeyCode = 9 } | Out-Null
         Cdp 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = 'Tab'; code = 'Tab'; windowsVirtualKeyCode = 9 } | Out-Null
@@ -467,6 +484,7 @@ while ($true) {
       try { $need = [bool](Eval $NeedJs) } catch {}
       # act on its own, except right after a person clicked or typed in the remote window
       $act = ((Get-Date) - $script:tManual).TotalSeconds -gt 20
+      $script:jsOnly = [bool]($script:prepTab -and $script:site.id -eq $script:prepTab)
       try { $st.auto = Auto-Step $act } catch { $st.auto = 'error' }
       if ($script:devices) { $st.devices = $script:devices }
       if (@('login', 'method', 'otp') -contains $script:stage) { $need = $true }   # still inside the login / 2nd-step pages
@@ -483,7 +501,7 @@ while ($true) {
       }
     }
     $body = @{ action = 'agent'; screen = $Screen; key = $Key; st = $st }
-    if ($script:on -and $target) {
+    if ($script:on -and $target -and -not ($script:prepTab -and $target.id -eq $script:prepTab)) {
       $sh = Shot
       if ($sh.img -ne $last -or ((Get-Date) - $lastSent).TotalSeconds -gt 50) {
         $body.shot = $sh
