@@ -204,7 +204,7 @@ function poll(d) {
 
   try { tgPull(); } catch (e) {} // 텔레그램 새 메시지 확인 (8초에 한 번)
   const a = st.assign[id] || { rev: 0 };
-  const out = { ok: true, name: scr.name, frame: scr.frame || "full", rev: a.rev || 0, cmd: a.cmd || null, now: now };
+  const out = { ok: true, name: scr.name, frame: scr.frame || "full", winsq: !!scr.winsq, rev: a.rev || 0, cmd: a.cmd || null, now: now };
   if (Number(d.rev) === Number(a.rev || 0) && d.rev !== undefined && d.rev !== null) out.same = true;
   else out.show = resolve(a, st.media);
   return out;
@@ -525,7 +525,9 @@ function saveScreens(d) {
     let id = String((s && s.id) || "");
     if (!/^[a-z0-9]{1,12}$/.test(id) || used[id]) id = newId("s", st.screens.concat(screens));
     used[id] = 1;
-    screens.push({ id: id, name: name, frame: FRAMES.indexOf(s && s.frame) > 0 ? s.frame : "full" });
+    const row = { id: id, name: name, frame: FRAMES.indexOf(s && s.frame) > 0 ? s.frame : "full" };
+    if (s && s.winsq) row.winsq = true; // 별도 창(로그인 사이트)을 모니터 가운데 정사각형으로 (세로형 모니터)
+    screens.push(row);
   });
   if (!screens.length) return { ok: false, error: "empty" };
   Object.keys(st.assign).forEach((id) => {
