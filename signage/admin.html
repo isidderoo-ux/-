@@ -85,6 +85,7 @@
     .scr .nm small { font-size: 12px; font-weight: 500; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .scr .line { margin: 3px 4px 0; font-size: 13px; color: #52525b; display: flex; gap: 6px; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .scr .line.warn { color: #b45309; }
+    .scr .line.ag { white-space: normal; align-items: flex-start; } /* 원격 도우미 상태는 잘리지 않게 줄바꿈 */
     .scr .rcb { margin: 6px 4px 0; }
     /* 원격 로그인 */
     .rcview { position: relative; background: #111; border-radius: 12px; overflow: hidden; min-height: 200px; display: flex; align-items: center; justify-content: center; }
@@ -133,6 +134,12 @@
     .modal .box { background: var(--bg); border-radius: 18px; width: 100%; max-width: 1000px; padding: 18px; }
     .modal .top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
     .modal .top h2 { margin: 0; flex: 1; font-size: 20px; }
+    .upbox { max-width: 460px; margin-top: 8vh; text-align: center; padding: 26px 20px; }
+    .upbox h2 { margin: 0 0 10px; font-size: 22px; }
+    .upwhat { color: var(--sub); margin: 0 0 18px; word-break: break-all; }
+    .upbig { display: block; font-size: 20px; padding: 18px; border-radius: 14px; cursor: pointer; }
+    .upbig.off { opacity: .5; pointer-events: none; }
+    .upmsg { margin: 16px 0; min-height: 22px; white-space: pre-line; font-size: 15px; }
     .plist { display: flex; flex-direction: column; gap: 6px; }
     .pitem { display: flex; align-items: center; gap: 8px; background: #fafafa; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
     .pitem .n { width: 22px; height: 22px; border-radius: 50%; background: var(--acc); color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex: none; }
@@ -365,6 +372,15 @@
   </section>
 
   <!-- 원격 로그인 창 -->
+  <div class="modal hidden" id="upModal">
+    <div class="box upbox">
+      <h2>⬆ 영상 올리기</h2>
+      <p id="upWhat" class="upwhat"></p>
+      <label class="btn acc upbig" id="upPick">📁 파일 고르기<input type="file" id="upFile" accept="video/*,image/*" hidden /></label>
+      <div id="upMsg" class="upmsg"></div>
+      <button class="btn sm" id="upFull">관리 페이지 전체 보기</button>
+    </div>
+  </div>
   <div class="modal hidden" id="rcModal">
     <div class="box">
       <div class="top">
@@ -551,6 +567,7 @@
         if (qt && document.querySelector(`[data-page="${CSS.escape(qt)}"]`)) showTab(qt);
         const qrc = new URLSearchParams(location.search).get("rc"); // 텔레그램 "원격 로그인" 버튼
         if (qrc) rcOpen(qrc);
+        if (new URLSearchParams(location.search).get("up") === "1") upOpen(); // 텔레그램 "이 영상 올리기" 버튼
         startRefresh();
       } catch (e) {
         PIN = "";
@@ -656,7 +673,7 @@
           (online && seen && seen.err ? `<div class="line warn">⚠ <span>${sgEsc(seen.err)}</span></div>` : "");
         const res = seen && seen.w ? `${seen.w}×${seen.h}` : "";
         const ag = (S.agents || {})[s.id];
-        const rc = ag ? `<div class="line${agentLive(ag) && ag.site && ag.need ? " warn" : ""}">🔑 <span>${sgEsc(agentText(ag) + ((S.qrdev || {})[s.id] ? " · " + S.qrdev[s.id] : ""))}</span></div><button class="btn sm rcb" data-rc="${s.id}">원격 로그인</button>` : "";
+        const rc = ag ? (agentPre(ag) ? `<div class="line">⏰ <span>${sgEsc(agentPre(ag))}</span></div>` : "") + `<div class="line ag${agentLive(ag) && ag.site && ag.need ? " warn" : ""}">🔑 <span>${sgEsc(agentText(ag) + ((S.qrdev || {})[s.id] ? " · " + S.qrdev[s.id] : ""))}</span></div><button class="btn sm rcb" data-rc="${s.id}">원격 로그인</button>` : "";
         return `<div class="scr ${selected.has(s.id) ? "sel" : ""}" data-id="${s.id}">
           <div class="prev ${a.fit === "cover" ? "cover" : ""}">${monWrap(s, seen, body)}${pill}<span class="chk">✓</span>${!split && items.length > 1 ? `<span class="count">${items.length}개 반복</span>` : ""}</div>
           <div class="nm">${sgEsc(s.name)} <small>${res}</small></div>
@@ -918,12 +935,15 @@
     const AUTO_TEXT = { "login-sent": "자동 로그인 중", "login-fail": "자동 로그인 실패 — 고유번호·비밀번호를 확인하세요", "login-manual": "로그인 필요 (자동 로그인 정보 없음)",
       "otp-turn": "다른 PC의 인증이 끝나길 기다리는 중", "otp-wait": "인증번호 기다리는 중 — 텔레그램에 문자 숫자를 보내 주세요", "otp-entered": "인증번호 넣는 중",
       "otp-bad": "인증번호가 맞지 않아요 — 다시 보내 주세요", "otp-expired": "인증 시간이 지났어요 — 텔레그램에서 [다시 받기]", "list-nodevice": "QR 단말이 정해지지 않았어요", qr: "QR 송출 중", error: "자동 로그인 중 오류" };
+    /** 예약 전 미리 로그인 중이면 카드에 따로 한 줄 (뒤의 상태가 잘리지 않게) */
+    function agentPre(ag) {
+      return ag && ag.prep && agentLive(ag) && ag.site ? `${ag.prepAt ? ag.prepAt + " " : ""}예약 전 미리 로그인` : "";
+    }
     function agentText(ag) {
       if (!agentLive(ag)) return "원격 도우미 꺼짐 · " + ago(ag.t);
       if (!ag.site) return "사이트 창 없음";
-      const pre = ag.prep ? `예약 ${ag.prepAt || ""} 전 미리 로그인 · ` : "";
-      if (ag.auto && AUTO_TEXT[ag.auto] && ag.auto !== "qr") return pre + AUTO_TEXT[ag.auto];
-      if (pre) return pre + (ag.need ? "로그인 중" : "로그인됨");
+      if (ag.auto && AUTO_TEXT[ag.auto] && ag.auto !== "qr") return AUTO_TEXT[ag.auto];
+      if (ag.prep) return ag.need ? "로그인 중" : "로그인됨";
       const host = (ag.url || "").replace(/^https?:\/\//, "").split("/")[0];
       if (ag.need) return "로그인 필요 · " + host;
       const left = ag.exp ? ag.exp - (Date.now() + skew) : 0;
@@ -971,7 +991,7 @@
         } else if (!me.seq) {
           $("rcWait").textContent = !ag ? "이 PC에 원격 도우미가 없어요.\nPC 설치 탭에서 새 시작 파일을 받아 그 PC에서 실행해 주세요." : !agentLive(ag) ? "원격 도우미가 응답하지 않아요. (" + ago(ag.t) + " 마지막 연결)\nPC가 켜져 있는지 확인해 주세요." : "PC와 연결하는 중… (10초쯤 걸려요)";
         }
-        $("rcStatus").textContent = ag ? agentText(ag) + (ag.site && ag.title ? " — " + ag.title : "") : "";
+        $("rcStatus").textContent = ag ? (agentPre(ag) ? agentPre(ag) + " · " : "") + agentText(ag) + (ag.site && ag.title ? " — " + ag.title : "") : "";
         $("rcCloseTab").classList.toggle("hidden", !(ag && ag.made));
         rcAutoUpdate(ag);
       } catch (e) {}
@@ -1168,6 +1188,43 @@
       }
       if (done) toast(done === 1 && replacedMsg ? replacedMsg : `${done}개 올렸어요`, replacedMsg ? 6000 : 2500);
     }
+    // ---------------- 텔레그램 "이 영상 올리기": 파일만 고르면 올리고 채팅으로 돌아감 ----------------
+    function upOpen() {
+      const q = new URLSearchParams(location.search);
+      const n = q.get("n") || "", mb = q.get("mb") || "";
+      $("upWhat").textContent = n ? `채팅에 보낸 "${n}"${mb ? ` (${mb}MB)` : ""} 파일을 골라 주세요.` : `채팅에 보낸 영상${mb ? ` (${mb}MB)` : ""}을 골라 주세요.`;
+      $("upMsg").textContent = "";
+      $("upModal").classList.remove("hidden");
+    }
+    $("upFull").addEventListener("click", () => { $("upModal").classList.add("hidden"); showTab("media"); });
+    $("upFile").addEventListener("change", async () => {
+      const f = $("upFile").files[0];
+      $("upFile").value = "";
+      if (!f) return;
+      if (!/^(image|video)\//.test(f.type)) { $("upMsg").textContent = "이미지나 영상 파일만 올릴 수 있어요."; return; }
+      if (uploading) return;
+      uploading = true;
+      $("upPick").classList.add("off");
+      window.addEventListener("beforeunload", warnLeave);
+      $("upMsg").textContent = `올리는 중… ${f.name}\n다 올라갈 때까지 이 창을 닫지 마세요.`;
+      try {
+        const r = f.size <= 8 * 1024 * 1024
+          ? await call({ action: "upload", name: f.name, mime: f.type, data: await readB64(f) }, { timeout: 300000 })
+          : await uploadBig(f, `올리는 중 ${f.name}`, "");
+        if (!r || !r.added) throw new Error("upfail");
+        await call({ action: "tgAdded", id: r.added }, { quiet: true }).catch(() => {});
+        $("toast").style.opacity = "0";
+        $("upMsg").textContent = TG ? "✅ 올렸어요. 채팅으로 돌아가요.\n채팅에서 띄울 화면을 고르세요." : "✅ 올렸어요. 미디어 탭에서 볼 수 있어요.";
+        call({ action: "state" }, { quiet: true }).catch(() => {});
+        if (TG) setTimeout(() => { try { Telegram.WebApp.close(); } catch (e) {} }, 1500);
+      } catch (e) {
+        $("upMsg").textContent = "올리지 못했어요: " + (e.message || e) + "\n다시 골라 주세요.";
+      } finally {
+        uploading = false;
+        $("upPick").classList.remove("off");
+        window.removeEventListener("beforeunload", warnLeave);
+      }
+    });
     function warnLeave(e) { e.preventDefault(); e.returnValue = ""; }
     /** 큰 파일: 드라이브로 직접 올리고, 막히면 8MB씩 서버를 거쳐 이어 붙임 (중간에 끊기면 받은 곳부터 다시) */
     async function uploadBig(f, head, rep) {

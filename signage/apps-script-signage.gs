@@ -64,9 +64,10 @@ function doPost(e) {
     // 여기부터 관리 페이지용 (관리자 번호 필요)
     const lockMsg = pinLocked();
     if (lockMsg) return json({ ok: false, error: "locked" });
+    let who = "";
     if (d.tg) {
       // 텔레그램 미니앱: 텔레그램이 서명한 사용자 정보로 확인 (등록된 사람만)
-      const who = tgVerify(d.tg);
+      who = tgVerify(d.tg);
       if (!who) { pinFail(); return json({ ok: false, error: "tgauth" }); }
     } else if (String(d.pin || "") !== ADMIN_PIN) {
       pinFail();
@@ -86,6 +87,7 @@ function doPost(e) {
     if (d.action === "upload") return json(upload(d));
     if (d.action === "upStart") return json(upStart(d));
     if (d.action === "upChunk") return json(upChunk(d));
+    if (d.action === "tgAdded") return json(tgAdded(d, who));
     if (d.action === "tgRemove") return json(withLock(() => tgRemove(d)));
     if (d.action === "moveInto") return json(withLock(() => moveInto(d.src, d.dst)));
     if (d.action === "setSlot") return json(withLock(() => setSlot(d)));
@@ -1305,8 +1307,10 @@ function tgOnFile(m) {
     if (!type) return tgSend(chat, "이미지나 영상 파일만 띄울 수 있어요.");
   }
   if (f.file_size && f.file_size > TG_MAX_MB * 1024 * 1024) {
-    return tgSend(chat, "텔레그램 봇은 " + TG_MAX_MB + "MB까지만 받을 수 있어요. (텔레그램 규칙)\n큰 영상은 아래 버튼으로 관리 페이지를 열어 [파일 올리기]로 올려 주세요. 크기 제한 없이 올라가요.\n(드라이브 공유 링크를 이 채팅에 보내도 돼요)",
-      [[{ text: "⬆ 큰 영상 올리기", web_app: { url: ADMIN_PAGE + "?tab=media" } }]]);
+    const mb = Math.round(f.file_size / 104857.6) / 10;
+    const q = "?up=1&mb=" + mb + (name ? "&n=" + encodeURIComponent(name.slice(0, 80)) : "");
+    return tgSend(chat, "텔레그램 봇은 " + TG_MAX_MB + "MB까지만 받을 수 있어요. (텔레그램 규칙)\n아래 [⬆ 이 영상 올리기]를 누르고 같은 파일을 한 번 더 골라 주세요. 다 올라가면 이 채팅으로 돌아와요.",
+      [[{ text: "⬆ 이 영상 올리기", web_app: { url: ADMIN_PAGE + q } }]]);
   }
   const stamp = Utilities.formatDate(new Date(), TIMEZONE, "MM-dd HH:mm");
   const cap = safe(m.caption, 60);
@@ -1323,14 +1327,26 @@ function tgOnFile(m) {
   const res = saveFile(r.getContent(), mime, type, name + ext, same ? same.id : "");
   if (!res.ok) return tgEdit(chat, msgId, "미디어에 추가하지 못했어요: " + (res.error || ""));
   if (res.replaced) return tgEdit(chat, msgId, tgReplacedText(name, res.usage), tgScreenKb("go", res.replaced));
-  const kb = tgScreenKb("go", res.added);
-  kb.splice(kb.length - 1, 0, [{ text: "🔁 기존 미디어와 바꾸기", callback_data: "rp|" + res.added }]);
+  tgAddedReply(chat, msgId, res.added, type, name);
+}
+/** 새 미디어가 들어왔을 때 채팅에 보내는 안내와 버튼 (채팅으로 받은 파일, 큰 영상 올리기 화면에서 올린 파일) */
+function tgAddedReply(chat, msgId, id, type, name) {
+  const out = (t, kb) => (msgId ? tgEdit(chat, msgId, t, kb) : tgSend(chat, t, kb));
+  const kb = tgScreenKb("go", id);
+  kb.splice(kb.length - 1, 0, [{ text: "🔁 기존 미디어와 바꾸기", callback_data: "rp|" + id }]);
   const slot = type === "image" ? slotMedia(getState()) : null;
   if (slot) {
-    kb.unshift([{ text: "⭐ QR 자리 바꾸기: " + slot.name, callback_data: "rw|" + res.added + "|" + slot.id }]);
-    return tgEdit(chat, msgId, "✅ 받았어요: " + name + "\nQR이면 맨 위 [⭐ QR 자리 바꾸기]를 누르세요. 예약과 화면에 그대로 들어가요.\n다른 사진이면 띄울 화면을 고르세요.", kb);
+    kb.unshift([{ text: "⭐ QR 자리 바꾸기: " + slot.name, callback_data: "rw|" + id + "|" + slot.id }]);
+    return out("✅ 받았어요: " + name + "\nQR이면 맨 위 [⭐ QR 자리 바꾸기]를 누르세요. 예약과 화면에 그대로 들어가요.\n다른 사진이면 띄울 화면을 고르세요.", kb);
   }
-  tgEdit(chat, msgId, "✅ 미디어에 추가했어요: " + name + "\n어느 화면에 띄울까요? (여러 개 눌러도 돼요)\n예전 QR처럼 기존 것을 바꾸려면 [🔁 기존 미디어와 바꾸기]", kb);
+  return out("✅ 미디어에 추가했어요: " + name + "\n어느 화면에 띄울까요? (여러 개 눌러도 돼요)\n예전 QR처럼 기존 것을 바꾸려면 [🔁 기존 미디어와 바꾸기]", kb);
+}
+/** 텔레그램 "큰 영상 올리기" 화면에서 다 올린 뒤: 올린 사람 채팅에 평소처럼 안내와 버튼을 보냄 */
+function tgAdded(d, who) {
+  const m = getState().media.filter((x) => x.id === String(d.id || ""))[0];
+  if (!m) return { ok: false, error: "nomedia" };
+  if (who && tgToken()) tgAddedReply(who, 0, m.id, m.type, m.name);
+  return { ok: true };
 }
 function tgReplacedText(name, u) {
   u = u || { screens: 0, schedules: 0 };
