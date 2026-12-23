@@ -82,6 +82,7 @@
     let screenName = localStorage.getItem("sg.name") || "";
     let curRev = null;      // 지금 틀고 있는 송출 번호
     let show = null;        // { items, fit, sound, off }
+    let winSqScr = localStorage.getItem("sg.winsq") === "1"; // 별도 창을 가운데 정사각형으로 (화면 관리에서 정함)
     let frame = localStorage.getItem("sg.frame") || "full"; // 내용이 나오는 영역 (화면 관리에서 정함)
     let zones = [];         // 칸마다 { el, items, idx, token, timer, err, main }
     let fails = 0;
@@ -198,7 +199,7 @@
         msg.textContent = "별도 창에 띄우는 중: " + (it.name || "");
         layer.appendChild(msg);
         z.winUrl = it.url;
-        if (!openWin(it.url)) { z.winUrl = ""; failed("팝업이 막혀 별도 창을 못 엶(크롬 팝업 허용 필요)"); }
+        if (!openWin(it.url, winSqScr)) { z.winUrl = ""; failed("팝업이 막혀 별도 창을 못 엶(크롬 팝업 허용 필요)"); }
         else { ok(); swapIn(z, layer); next((it.sec || 30) * 1000); }
       } else {
         const f = document.createElement("iframe");
@@ -225,11 +226,23 @@
     // ---------------- 별도 창 ----------------
     // 같은 주소면 다시 열지 않아서(새로 고침 없이) 로그인 상태와 보던 화면이 그대로 남아요.
     let winRef = null, winUrl = "";
-    function openWin(url) {
-      if (winRef && !winRef.closed && winUrl === url) { try { winRef.focus(); } catch (e) {} return true; }
-      const w = Math.max(screen.availWidth || 0, 800), h = Math.max(screen.availHeight || 0, 600);
+    // sq: 모니터 가운데 정사각형 창 (QR 인증 페이지처럼 가운데만 보이면 되는 사이트)
+    function winBox(sq) {
+      const W = Math.max(screen.availWidth || 0, 800), Hh = Math.max(screen.availHeight || 0, 600);
+      const L = screen.availLeft || 0, T = screen.availTop || 0;
+      if (!sq) return { l: L, t: T, w: W, h: Hh };
+      const s = Math.min(W, Hh);
+      return { l: L + Math.round((W - s) / 2), t: T + Math.round((Hh - s) / 2), w: s, h: s };
+    }
+    let winSq = false;
+    function openWin(url, sq) {
+      sq = !!sq;
+      const b = winBox(sq);
+      if (winRef && !winRef.closed && winUrl === url && winSq === sq) { try { winRef.focus(); } catch (e) {} return true; }
+      if (winRef && !winRef.closed && winSq !== sq) closeWin(); // 모양이 바뀌면 새로 엶 (크롬이 이미 열린 창 크기 바꾸기를 막을 때가 있어서)
       let ref = null;
-      try { ref = window.open(url, "sg_win", `popup=yes,left=0,top=0,width=${w},height=${h}`); } catch (e) {}
+      try { ref = window.open(url, "sg_win", `popup=yes,left=${b.l},top=${b.t},width=${b.w},height=${b.h}`); } catch (e) {}
+      if (ref) { try { ref.moveTo(b.l, b.t); ref.resizeTo(b.w, b.h); } catch (e) {} winSq = sq; }
       if (!ref) return false;
       winRef = ref; winUrl = url;
       try { ref.focus(); } catch (e) {}
@@ -460,6 +473,11 @@
           frame = fr;
           localStorage.setItem("sg.frame", fr);
           if (r.same && show) apply(show, curRev);
+        }
+        if (!!r.winsq !== winSqScr) {
+          winSqScr = !!r.winsq;
+          localStorage.setItem("sg.winsq", winSqScr ? "1" : "0");
+          if (winUrl) openWin(winUrl, winSqScr); // 떠 있는 창을 새 모양으로 다시 엶
         }
         if (!r.same) apply(r.show, r.rev);
         handleCmd(r.cmd);

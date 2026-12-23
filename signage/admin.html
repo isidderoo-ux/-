@@ -123,6 +123,8 @@
 
     /* 화면 관리 */
     .srow { display: flex; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    .srow .sqchk { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--sub); white-space: nowrap; }
+    .srow .sqchk input { width: auto; padding: 0; }
     .srow input { padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; width: 200px; }
     .srow code { flex: 1; min-width: 200px; font-size: 12px; color: var(--sub); background: #f4f4f5; padding: 7px 9px; border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -1253,19 +1255,21 @@
       $("scrRows").innerHTML = scrDraft.map((s, i) => `<div class="srow">
           <input type="text" value="${sgEsc(s.name)}" data-i="${i}" maxlength="30" placeholder="예: 3층 로비" />
           <select data-f="${i}" title="내용이 나오는 영역 — 세로형 모니터는 '가운데 정사각형'을 추천">${Object.keys(SG_FRAMES).map((k) => `<option value="${k}" ${(s.frame || "full") === k ? "selected" : ""}>${SG_FRAMES[k]}</option>`).join("")}</select>
+          <label class="sqchk" title="QR 인증 같은 별도 창(로그인 사이트)을 모니터 가운데 정사각형으로 띄워요. 이미지·영상은 위 영역 설정 그대로예요."><input type="checkbox" data-sq="${i}" ${s.winsq ? "checked" : ""} /> 별도 창 가운데 정사각형</label>
           ${(() => { const v = S.seen[s.id]; return v && v.w ? `<span class="ori">${isPortrait(v) ? "세로형" : "가로형"} ${v.w}×${v.h}</span>` : ""; })()}
           <code>${s.id ? sgEsc(SIGNAGE_PAGE + "?s=" + s.id) : "저장하면 주소가 만들어져요"}</code>
           ${s.id ? `<button class="btn sm" data-copy="${sgEsc(SIGNAGE_PAGE + "?s=" + s.id)}">주소 복사</button>` : ""}
           <button class="btn sm danger" data-del="${i}">삭제</button>
         </div>`).join("");
-      $("scrRows").querySelectorAll("input").forEach((inp) => inp.addEventListener("input", () => (scrDraft[inp.dataset.i].name = inp.value)));
+      $("scrRows").querySelectorAll("input[type=text]").forEach((inp) => inp.addEventListener("input", () => (scrDraft[inp.dataset.i].name = inp.value)));
       $("scrRows").querySelectorAll("select[data-f]").forEach((sel) => sel.addEventListener("change", () => (scrDraft[sel.dataset.f].frame = sel.value)));
+      $("scrRows").querySelectorAll("input[data-sq]").forEach((c) => c.addEventListener("change", () => (scrDraft[c.dataset.sq].winsq = c.checked)));
       $("scrRows").querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { scrDraft.splice(+b.dataset.del, 1); renderScreens(); }));
       $("scrRows").querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => copy(b.dataset.copy)));
     }
     $("btnAddScr").addEventListener("click", () => { scrDraft.push({ id: "", name: `${scrDraft.length + 1}번 화면` }); renderScreens(); });
     $("btnSaveScr").addEventListener("click", async () => {
-      const list = scrDraft.map((s) => ({ id: s.id, name: s.name.trim(), frame: s.frame || "full" })).filter((s) => s.name);
+      const list = scrDraft.map((s) => ({ id: s.id, name: s.name.trim(), frame: s.frame || "full", winsq: !!s.winsq })).filter((s) => s.name);
       if (!list.length) { toast("화면이 하나는 있어야 해요"); return; }
       const removed = S.screens.filter((s) => !list.some((x) => x.id === s.id));
       if (removed.length && !confirm(`${removed.map((s) => s.name).join(", ")} 을(를) 지울까요? 그 PC는 화면을 다시 골라야 해요.`)) return;
