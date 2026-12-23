@@ -84,6 +84,7 @@ function doPost(e) {
     if (d.action === "addMedia") return json(withLock(() => addMedia(d)));
     if (d.action === "updateMedia") return json(withLock(() => updateMedia(d)));
     if (d.action === "deleteMedia") return json(withLock(() => deleteMedia(d)));
+    if (d.action === "deleteMedias") return json(withLock(() => deleteMedias(d)));
     if (d.action === "upload") return json(upload(d));
     if (d.action === "upStart") return json(upStart(d));
     if (d.action === "upChunk") return json(upChunk(d));
@@ -288,7 +289,7 @@ function adminState() {
     if (t) seen[s.id] = { t: t, old: true };
   });
   return { ok: true, screens: st.screens, media: st.media, assign: st.assign, seen: seen, now: Date.now(), maxUploadMb: MAX_UPLOAD_MB, maxBigMb: MAX_BIG_MB,
-    tg: tgInfo(), schedules: st.schedules || [], slot: slotMedia(st) ? st.slot : "", agents: agentInfo(st), agentKey: agentKey(), qrdev: st.qrdev || {}, clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
+    tg: tgInfo(), schedules: st.schedules || [], slot: slotMedia(st) ? st.slot : "", agents: agentInfo(st), agentKey: agentKey(), qrdev: st.qrdev || {}, offQuiet: st.offQuiet || {}, clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
 }
 
 function screenIds(st, d) {
@@ -529,10 +530,15 @@ function saveScreens(d) {
     if (!/^[a-z0-9]{1,12}$/.test(id) || used[id]) id = newId("s", st.screens.concat(screens));
     used[id] = 1;
     const row = { id: id, name: name, frame: FRAMES.indexOf(s && s.frame) > 0 ? s.frame : "full" };
+    if (s && s.noalert) row.noalert = true; // PC 꺼짐 알림 안 받음
     if (s && s.winsq) row.winsq = true; // 별도 창(로그인 사이트)을 모니터 가운데 정사각형으로 (세로형 모니터)
     screens.push(row);
   });
   if (!screens.length) return { ok: false, error: "empty" };
+  if (d.quiet) {
+    const hm = (x) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(x || "")) ? String(x) : "");
+    st.offQuiet = { from: hm(d.quiet.from), to: hm(d.quiet.to) };
+  }
   Object.keys(st.assign).forEach((id) => {
     if (!used[id]) delete st.assign[id];
   });
@@ -581,6 +587,12 @@ function updateMedia(d) {
   return adminState();
 }
 
+/** 미디어 › 안 쓰는 미디어 정리: 여러 개 한 번에 지움 */
+function deleteMedias(d) {
+  const ids = (Array.isArray(d.ids) ? d.ids : []).slice(0, 200).map(String);
+  ids.forEach((id) => deleteMedia({ id: id }));
+  return Object.assign(adminState(), { deleted: ids.length });
+}
 function deleteMedia(d) {
   const st = getState();
   const id = String(d.id);
@@ -1185,7 +1197,41 @@ function checkTelegram() {
 
 // ---- 새 메시지 가져오기 (서버가 물어보는 방식) ----
 const TG_PULL_SEC = 8; // 송출 화면·관리 페이지가 물어올 때 텔레그램을 확인하는 최소 간격
-function tgCron() { tgPull(true); } // 1분마다 (아무 화면도 안 켜져 있을 때 대비)
+function tgCron() { // 1분마다 (아무 화면도 안 켜져 있을 때 대비)
+  try { offWatch(); } catch (e) {}
+  tgPull(true);
+}
+
+/**
+ * PC 꺼짐 알림: 송출 화면이 OFF_MIN 분 넘게 연결이 없으면 텔레그램으로 알리고, 다시 켜지면 또 알림.
+ * 화면 관리에서 화면마다 끌 수 있고, "알림 쉬는 시간"(예: 22:00~07:00)엔 보내지 않음 (그 뒤에도 꺼져 있으면 그때 보냄).
+ */
+const OFF_MIN = 10;
+function offWatch() {
+  if (!tgToken()) return;
+  const st = getState(), p = props(), c = cache();
+  const q = st.offQuiet || {};
+  const hm = nowParts().time, now = Date.now();
+  const quiet = !!(q.from && q.to && q.from !== q.to && (q.from < q.to ? hm >= q.from && hm < q.to : hm >= q.from || hm < q.to));
+  st.screens.forEach((s) => {
+    const k = "off_alert_" + s.id;
+    if (s.noalert) { p.deleteProperty(k); return; }
+    let t = 0;
+    const v = c.get("sg_seen_" + s.id);
+    if (v) try { t = JSON.parse(v).t; } catch (e) {}
+    if (!t) t = Number(p.getProperty("sg_lastseen_" + s.id) || 0);
+    if (!t) return; // 한 번도 안 켜진 화면
+    const off = now - t > OFF_MIN * 60000, sent = !!p.getProperty(k);
+    if (off && !sent && !quiet) {
+      p.setProperty(k, "1");
+      const min = Math.round((now - t) / 60000);
+      tgBroadcast("📴 " + s.name + " PC가 " + (min >= 120 ? Math.floor(min / 60) + "시간" : min + "분") + "째 연결이 끊겼어요.\nPC 전원, 인터넷, 사이니지 크롬 창이 켜져 있는지 확인해 주세요.");
+    } else if (!off && sent) {
+      p.deleteProperty(k);
+      tgBroadcast("✅ " + s.name + " PC가 다시 연결됐어요.");
+    }
+  });
+}
 function tgPull(force) {
   if (props().getProperty("tg_mode") !== "poll" || !tgToken()) return;
   const c = cache();
