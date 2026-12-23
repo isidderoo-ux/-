@@ -88,6 +88,7 @@ function doPost(e) {
     if (d.action === "upStart") return json(upStart(d));
     if (d.action === "upChunk") return json(upChunk(d));
     if (d.action === "tgAdded") return json(tgAdded(d, who));
+    if (d.action === "thumbs") return json(agentThumbs(d));
     if (d.action === "tgRemove") return json(withLock(() => tgRemove(d)));
     if (d.action === "moveInto") return json(withLock(() => moveInto(d.src, d.dst)));
     if (d.action === "setSlot") return json(withLock(() => setSlot(d)));
@@ -826,14 +827,21 @@ function agentPoll(d) {
   const s = d.st || {};
   const info = { t: Date.now(), site: !!s.site, url: safe(s.url, 300), title: safe(s.title, 100), need: !!s.need,
     exp: Number(s.exp) || 0, ver: safe(s.ver, 20), made: !!s.made, cred: !!s.cred, auto: safe(s.auto, 20),
-    devices: Array.isArray(s.devices) ? s.devices.slice(0, 30).map((x) => safe(x, 40)).filter(String) : undefined, prep: !!s.prep };
+    devices: Array.isArray(s.devices) ? s.devices.slice(0, 30).map((x) => safe(x, 40)).filter(String) : undefined, prep: !!s.prep,
+    qr: s.qr === true ? true : s.qr === false ? false : undefined };
   const prep = prepFor(st, sid);
   if (info.prep && prep) info.prepAt = prep.occ.slice(11);
   const prevRaw = c.get("ag_" + sid);
   const prev = prevRaw ? JSON.parse(prevRaw) : {};
   if (!info.devices && prev.devices) info.devices = prev.devices; // 목록 화면을 벗어나도 단말 이름은 기억
+  if (d.thumb && d.thumb.img && String(d.thumb.img).length < 95000) {
+    // 카드에 보여 줄 실제 PC 화면 (작은 사진, 1분마다)
+    c.put("th_" + sid, JSON.stringify({ img: String(d.thumb.img), t: Date.now() }), 900);
+    info.th = Date.now();
+  } else if (prev.th) info.th = prev.th;
   c.put("ag_" + sid, JSON.stringify(info), 21600);
   agentNotify(scr, info);
+  qrWatch(scr, info);
   const otpGo = otpTurn(scr, info, prev);
   const on = !!c.get("rc_on_" + sid);
   if (on && d.shot && d.shot.img) {
@@ -882,6 +890,55 @@ function prepFor(st, sid) {
     });
   });
   return best;
+}
+
+/**
+ * QR이 끊겼는지 지켜봄: QR 단말이 정해진 PC가 로그인된 사이트 창을 띄우고 있는데 QR(정사각형 그림)이
+ * 2분 넘게 안 보이면 텔레그램으로 그 화면 사진과 [새로고침]·[원격 로그인] 버튼을 보냄. 다시 보이면 알려 줌.
+ * (도우미가 먼저 한 번 스스로 새로 고침해 봄)
+ */
+const QR_GONE_SEC = 120;
+function qrWatch(scr, info) {
+  const st = getState();
+  if (!tgToken() || !(st.qrdev || {})[scr.id]) return;
+  const c = cache(), p = props();
+  const kAt = "qr_gone_" + scr.id, kSent = "qr_alert_" + scr.id;
+  const watching = info.site && !info.need && !info.prep && (!info.auto || info.auto === "qr");
+  if (!watching || info.qr !== false) {
+    c.remove(kAt);
+    if (p.getProperty(kSent) && watching && info.qr === true) {
+      p.deleteProperty(kSent);
+      tgBroadcast("✅ " + scr.name + " PC: QR이 다시 보여요.");
+    } else if (p.getProperty(kSent) && !info.site) p.deleteProperty(kSent); // 창이 닫힘 (예약 끝)
+    return;
+  }
+  const since = Number(c.get(kAt) || 0);
+  if (!since) { c.put(kAt, String(Date.now()), 3600); return; }
+  if (Date.now() - since < QR_GONE_SEC * 1000 || p.getProperty(kSent)) return;
+  p.setProperty(kSent, "1");
+  const kb = [[{ text: "🔄 새로고침", callback_data: "qrl|" + scr.id }, { text: "🔑 원격 로그인", web_app: { url: ADMIN_PAGE + "?rc=" + scr.id } }]];
+  const text = "⚠ " + scr.name + " PC: QR이 2분 넘게 안 보여요.\n아래 화면을 확인하고 [🔄 새로고침]을 누르거나, 로그인이 풀렸으면 [🔑 원격 로그인]으로 다시 로그인하세요.";
+  const th = c.get("th_" + scr.id);
+  Object.keys(tgUsers()).forEach((uid) => {
+    try {
+      if (th) tgPhoto(uid, JSON.parse(th).img, text, kb);
+      else tgSend(uid, text, kb);
+    } catch (e) {}
+  });
+}
+/** 사진(base64 jpeg)과 설명을 텔레그램으로 */
+function tgPhoto(chat, b64, caption, kb) {
+  const payload = { chat_id: String(chat), caption: caption, photo: Utilities.newBlob(Utilities.base64Decode(b64), "image/jpeg", "screen.jpg") };
+  if (kb) payload.reply_markup = JSON.stringify({ inline_keyboard: kb });
+  const r = UrlFetchApp.fetch("https://api.telegram.org/bot" + tgToken() + "/sendPhoto", { method: "post", payload: payload, muteHttpExceptions: true });
+  try { return JSON.parse(r.getContentText()); } catch (e) { return { ok: false }; }
+}
+/** 관리 페이지 › 카드에 보여 줄 실제 PC 화면 */
+function agentThumbs(d) {
+  const ids = (Array.isArray(d.screens) ? d.screens : []).slice(0, 30).map(String);
+  const out = {};
+  ids.forEach((id) => { const v = cache().get("th_" + id); if (v) out[id] = JSON.parse(v); });
+  return { ok: true, thumbs: out };
 }
 
 /** 관리 페이지 › 화면별 QR 단말 이름 (QR 사이트 목록에서 이 PC가 [QR 송출]을 누를 줄) */
@@ -1437,6 +1494,10 @@ function tgOnCallback(q) {
     const kb = tgScreenKb("go", dst.id);
     if (dst.type === "image" && res.slot !== dst.id) kb.splice(kb.length - 1, 0, [{ text: "⭐ 이걸 QR 자리로 정하기", callback_data: "sl|" + dst.id }]);
     return tgEdit(chat, msgId, tgReplacedText(dst.name, res.usage), kb);
+  }
+  if (act === "qrl") {
+    agentQueue(p[1], { type: "reload" });
+    return answer("새로 고칠게요. 10~20초 뒤 화면을 확인해 주세요.");
   }
   if (act === "or") {
     agentQueue(p[1], { type: "otpResend" });
