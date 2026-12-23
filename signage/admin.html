@@ -136,6 +136,16 @@
     .modal .box { background: var(--bg); border-radius: 18px; width: 100%; max-width: 1000px; padding: 18px; }
     .modal .top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
     .modal .top h2 { margin: 0; flex: 1; font-size: 20px; }
+    .cleanlist { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 60vh; overflow: auto; }
+    .cleanlist label { display: flex; align-items: center; gap: 10px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; }
+    .cleanlist .cth { width: 72px; height: 42px; border-radius: 6px; overflow: hidden; background: #18181b; flex: none; position: relative; }
+    .cleanlist .cth img, .cleanlist .cth video { width: 100%; height: 100%; object-fit: cover; }
+    .cleanlist .cth .ph { font-size: 16px; }
+    .cleanlist .cn { flex: 1; min-width: 0; }
+    .cleanlist .cn b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .helpt { border-collapse: collapse; margin-top: 4px; }
+    .helpt td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .helpt td:first-child { white-space: nowrap; font-weight: 600; }
     .upbox { max-width: 460px; margin-top: 8vh; text-align: center; padding: 26px 20px; }
     .upbox h2 { margin: 0 0 10px; font-size: 22px; }
     .upwhat { color: var(--sub); margin: 0 0 18px; word-break: break-all; }
@@ -245,6 +255,7 @@
         <button data-tab="screens">화면 관리</button>
         <button data-tab="sched">예약</button>
         <button data-tab="setup">PC 설치</button>
+        <button data-tab="help">도움말</button>
       </nav>
       <div class="right"><span id="updated"></span><button id="btnLogout">로그아웃</button></div>
     </header>
@@ -291,6 +302,10 @@
           </div>
           <div class="note" id="lnHint" style="margin-top:8px">드라이브 링크는 파일을 "링크가 있는 모든 사용자"로 공유해야 송출 화면에서 열립니다.</div>
         </div>
+        <div class="row" style="margin:4px 0 10px">
+          <span style="flex:1"></span>
+          <button class="btn sm" id="btnClean" title="화면·예약에 안 쓰는 미디어를 골라 한 번에 지워요">🧹 안 쓰는 미디어 정리</button>
+        </div>
         <div class="mgrid" id="mediaGrid"></div>
       </div>
 
@@ -301,6 +316,12 @@
           <div class="note">화면(PC) 이름을 정하고 저장하세요. 오른쪽 주소가 그 PC에서 띄울 송출 화면 주소입니다.<br>
             세로형(9:16) 모니터에서 내용이 깨지면 영역을 <b>가운데 정사각형</b>으로 바꾸세요. 위아래는 검게 비고, 분할 화면도 그 정사각형 안에서 나뉩니다.</div>
           <div id="scrRows"></div>
+          <div class="row" style="margin-top:12px;gap:6px">
+            <span class="note" style="margin:0">📴 꺼짐 알림 쉬는 시간</span>
+            <input type="time" id="qFrom" style="padding:6px 8px;border:1px solid var(--line);border-radius:8px" /> ~
+            <input type="time" id="qTo" style="padding:6px 8px;border:1px solid var(--line);border-radius:8px" />
+            <span class="note" style="margin:0">(밤에 PC를 끄면 예: 22:00 ~ 07:00. 비워 두면 늘 알림)</span>
+          </div>
           <div class="row" style="margin-top:12px">
             <button class="btn" id="btnAddScr">+ 화면 추가</button>
             <span style="flex:1"></span>
@@ -317,6 +338,61 @@
         </div>
         <div class="note" id="schedClock" style="margin-bottom:14px"></div>
         <div id="schedList"></div>
+      </div>
+
+      <!-- 도움말 -->
+      <div data-page="help" class="hidden">
+        <h2>도움말</h2>
+        <div class="guide">
+          <h3>📺 화면에 띄우기</h3>
+          <ol>
+            <li><b>텔레그램 봇</b>에 사진·영상을 보내고, 띄울 화면 버튼을 누르면 끝이에요. (여러 개 눌러도 돼요)</li>
+            <li>20MB가 넘는 영상은 봇이 <b>[⬆ 이 영상 올리기]</b> 버튼을 줘요. 누르고 같은 파일을 한 번 더 고르면 올라가요.</li>
+            <li>관리 페이지에서는 <b>홈</b>에서 화면 카드를 고르고 <b>[송출하기]</b>를 눌러요. 여러 개를 고르면 돌아가며 나와요.</li>
+            <li>유튜브·드라이브·웹페이지는 링크를 봇에 보내거나 <b>미디어 › 링크로 추가</b>로 넣어요.</li>
+          </ol>
+        </div>
+        <div class="guide">
+          <h3>⭐ 매주 바뀌는 QR 사진</h3>
+          봇에 새 QR 사진을 보내고 맨 위 <b>[⭐ QR 자리 바꾸기]</b>를 누르세요. 그 사진을 틀던 화면과 예약에 그대로 들어가요.
+          (QR 자리는 미디어 카드의 [QR 자리] 버튼으로 정해요)
+        </div>
+        <div class="guide">
+          <h3>🗓 예약</h3>
+          <b>예약</b> 탭에서 요일·시간·화면을 정해 두면 그 시각에 자동으로 바뀌어요. 끝나는 시각을 넣으면 그 전에 나오던 화면으로 돌아가요.
+          미리 보고 싶으면 예약의 <b>[지금 틀기]</b>를 누르세요.
+        </div>
+        <div class="guide">
+          <h3>🔑 QR 인증 사이트 로그인</h3>
+          <ol>
+            <li>QR 인증 예약이 있으면 <b>30분 전부터</b> 각 PC가 화면 뒤에서 미리 로그인해요. 로그인이 유지 중이면 아무 알림 없이 끝나요.</li>
+            <li>텔레그램에 <b>📩 ○○ PC가 인증번호를 요청했어요</b>가 오면, 휴대폰으로 받은 문자의 <b>숫자만</b> 봇에게 보내 주세요.</li>
+            <li>여러 PC가 차례로(단봉성전 광고판 → 홍보관 광고판 → 방송실 → 로비) 1분 넘게 간격을 두고 물어봐요.</li>
+            <li>문자가 안 오면 <b>[🔁 인증번호 다시 받기]</b>. 계속 막히면 <b>[🔑 원격 로그인]</b>으로 그 PC 화면을 보며 직접 로그인해요.</li>
+            <li>고유번호·비밀번호는 홈 카드의 <b>[원격 로그인] › QR 자동 로그인</b>에서 저장해요. 각 PC 안에만 암호화돼 저장되고 서버에는 남지 않아요.</li>
+          </ol>
+        </div>
+        <div class="guide">
+          <h3>🔔 텔레그램 알림</h3>
+          <table class="helpt">
+            <tr><td>📩</td><td>인증번호가 필요해요 → 문자 숫자만 보내기</td></tr>
+            <tr><td>🔑 / ⚠</td><td>사이트 로그인이 풀려서 다시 로그인하는 중이에요</td></tr>
+            <tr><td>⚠ QR이 안 보여요</td><td>사진을 보고 [🔄 새로고침], 안 되면 [🔑 원격 로그인]</td></tr>
+            <tr><td>📴</td><td>PC 연결이 10분 넘게 끊겼어요 → 전원·인터넷·크롬 확인</td></tr>
+            <tr><td>✅</td><td>다시 정상이 됐어요</td></tr>
+          </table>
+        </div>
+        <div class="guide">
+          <h3>🛠 문제가 생기면</h3>
+          <ol>
+            <li><b>화면이 안 바뀌어요</b>: 홈 카드가 "온라인"인지 보세요. 카드를 고르고 <b>[새로 고침]</b>을 누르면 그 PC 화면을 다시 불러와요.</li>
+            <li><b>카드가 "오프라인"이에요</b>: 그 PC의 전원과 인터넷을 확인하고, 시작프로그램 폴더(<kbd>Win</kbd>+<kbd>R</kbd> → <code>shell:startup</code>)의 시작 파일을 더블클릭하세요.</li>
+            <li><b>어느 PC인지 헷갈려요</b>: 홈에서 카드를 고르고 <b>[이름 표시]</b>를 누르면 그 PC에 이름이 크게 떠요.</li>
+            <li><b>새 PC를 달아요</b>: 화면 관리에서 화면을 추가하고, PC 설치 탭에서 시작 파일을 받아 그 PC 시작프로그램 폴더에 넣어요.</li>
+            <li><b>미디어가 너무 많아요</b>: 미디어 탭의 <b>[🧹 안 쓰는 미디어 정리]</b>로 한 번에 지워요.</li>
+          </ol>
+        </div>
+        <div class="note">관리자 번호는 Apps Script 편집기에서만 바꿔요 (GitHub에는 올리지 마세요). 관리 페이지는 1시간 동안 쓰지 않으면 자동으로 로그아웃돼요.</div>
       </div>
 
       <!-- PC 설치 -->
@@ -350,8 +426,8 @@
         </div>
         <div class="guide">
           <h3>3. Mac (iMac 등)</h3>
-          터미널에 아래를 붙여넣으면 전체 화면으로 열립니다. 끝낼 때는 <kbd>⌘</kbd>+<kbd>Q</kbd>.
-          <pre id="macCmd"></pre>
+          터미널에 아래 명령을 붙여넣으면 전체 화면으로 열립니다. 끝낼 때는 <kbd>⌘</kbd>+<kbd>Q</kbd>.
+          <details style="margin-top:6px"><summary class="note">명령어 보기</summary><pre id="macCmd"></pre></details>
           켜질 때 자동 실행: <b>시스템 설정 › 일반 › 로그인 항목</b>에 크롬을 추가하고, 크롬 설정 › 시작 그룹에서 "특정 페이지 열기"로 위 주소를 넣으세요.
         </div>
         <div class="guide">
@@ -374,6 +450,18 @@
   </section>
 
   <!-- 원격 로그인 창 -->
+  <div class="modal hidden" id="cleanModal">
+    <div class="box" style="max-width:640px">
+      <div class="top"><h2>🧹 안 쓰는 미디어 정리</h2><button class="btn" id="cleanClose">닫기</button></div>
+      <div class="note" id="cleanNote"></div>
+      <div id="cleanList" class="cleanlist"></div>
+      <div class="row" style="margin-top:12px">
+        <label class="note" style="margin:0"><input type="checkbox" id="cleanAll" /> 모두 선택</label>
+        <span style="flex:1"></span>
+        <button class="btn danger" id="cleanGo">선택한 것 지우기</button>
+      </div>
+    </div>
+  </div>
   <div class="modal hidden" id="upModal">
     <div class="box upbox">
       <h2>⬆ 영상 올리기</h2>
@@ -1117,6 +1205,44 @@
     function usedBy(id) {
       return S.screens.filter((s) => zonesOf(S.assign[s.id]).some((z) => (z.items || []).some((it) => it.m === id))).map((s) => s.name);
     }
+    // ---------------- 안 쓰는 미디어 정리 ----------------
+    /** 화면·예약·QR 자리 어디에도 안 쓰는 미디어 (오래된 것부터) */
+    function unusedMedia() {
+      const inShow = (a, id) => zonesOf(a).some((z) => (z.items || []).some((it) => it.m === id));
+      return S.media.filter((m) => S.slot !== m.id && !S.screens.some((s) => inShow(S.assign[s.id], m.id)) && !(S.schedules || []).some((sc) => inShow(sc.show, m.id)))
+        .sort((a, b) => (a.at || 0) - (b.at || 0));
+    }
+    function openClean() {
+      const list = unusedMedia();
+      const old = 30 * 86400000;
+      $("cleanNote").textContent = list.length
+        ? `화면·예약·QR 자리 어디에도 안 쓰는 미디어 ${list.length}개예요. 30일 넘은 것은 미리 골라 뒀어요. 지운 파일은 드라이브 휴지통으로 가요 (30일 안에 되살릴 수 있어요).`
+        : "안 쓰는 미디어가 없어요. 깔끔해요!";
+      $("cleanList").innerHTML = list.map((m) => {
+        const days = m.at ? Math.floor((Date.now() - m.at) / 86400000) : null;
+        return `<label><input type="checkbox" data-cl="${m.id}" ${days === null || days * 86400000 >= old ? "checked" : ""} />
+          <span class="cth">${thumbHtml(m)}</span>
+          <span class="cn"><b>${sgEsc(m.name)}</b><span class="note" style="margin:0">${SG_TYPE_LABEL[m.type]}${days === null ? "" : ` · ${days}일 전에 추가`}</span></span></label>`;
+      }).join("");
+      $("cleanGo").disabled = !list.length;
+      $("cleanAll").checked = false;
+      $("cleanModal").classList.remove("hidden");
+    }
+    $("btnClean").addEventListener("click", openClean);
+    $("cleanClose").addEventListener("click", () => $("cleanModal").classList.add("hidden"));
+    $("cleanAll").addEventListener("change", () => $("cleanList").querySelectorAll("input[data-cl]").forEach((c) => (c.checked = $("cleanAll").checked)));
+    $("cleanGo").addEventListener("click", async () => {
+      const ids = [...$("cleanList").querySelectorAll("input[data-cl]:checked")].map((c) => c.dataset.cl);
+      if (!ids.length) { toast("지울 미디어를 골라 주세요"); return; }
+      if (!confirm(`미디어 ${ids.length}개를 지울까요?\n드라이브에 올린 파일은 휴지통으로 가요.`)) return;
+      $("cleanGo").disabled = true;
+      try {
+        await call({ action: "deleteMedias", ids }, { timeout: 120000 });
+        toast(`${ids.length}개 지웠어요`);
+        openClean();
+      } catch (e) { toast("지우지 못했어요: " + (e.message || e)); }
+      $("cleanGo").disabled = false;
+    });
     function renderMedia() {
       if (!S) return;
       $("dropNote").textContent = `내 구글 드라이브 "사이니지 미디어" 폴더에 저장됩니다. 큰 영상(${S.maxBigMb || 2000}MB까지)도 조각으로 나눠 올라가요. 다 올라갈 때까지 화면을 닫지 마세요.`;
@@ -1345,10 +1471,15 @@
     // ---------------- 화면 관리 ----------------
     function renderScreens() {
       if (!S) return;
-      if (!scrDraft) scrDraft = S.screens.map((s) => ({ ...s }));
+      if (!scrDraft) {
+        scrDraft = S.screens.map((s) => ({ ...s }));
+        $("qFrom").value = (S.offQuiet || {}).from || "";
+        $("qTo").value = (S.offQuiet || {}).to || "";
+      }
       $("scrRows").innerHTML = scrDraft.map((s, i) => `<div class="srow">
           <input type="text" value="${sgEsc(s.name)}" data-i="${i}" maxlength="30" placeholder="예: 3층 로비" />
           <select data-f="${i}" title="내용이 나오는 영역 — 세로형 모니터는 '가운데 정사각형'을 추천">${Object.keys(SG_FRAMES).map((k) => `<option value="${k}" ${(s.frame || "full") === k ? "selected" : ""}>${SG_FRAMES[k]}</option>`).join("")}</select>
+          <label class="sqchk" title="이 PC가 10분 넘게 연결이 끊기면 텔레그램으로 알려 줘요."><input type="checkbox" data-na="${i}" ${s.noalert ? "" : "checked"} /> 꺼짐 알림</label>
           <label class="sqchk" title="QR 인증 같은 별도 창(로그인 사이트)을 모니터 가운데 정사각형으로 띄워요. 이미지·영상은 위 영역 설정 그대로예요."><input type="checkbox" data-sq="${i}" ${s.winsq ? "checked" : ""} /> 별도 창 가운데 정사각형</label>
           ${(() => { const v = S.seen[s.id]; return v && v.w ? `<span class="ori">${isPortrait(v) ? "세로형" : "가로형"} ${v.w}×${v.h}</span>` : ""; })()}
           <code>${s.id ? sgEsc(SIGNAGE_PAGE + "?s=" + s.id) : "저장하면 주소가 만들어져요"}</code>
@@ -1357,17 +1488,18 @@
         </div>`).join("");
       $("scrRows").querySelectorAll("input[type=text]").forEach((inp) => inp.addEventListener("input", () => (scrDraft[inp.dataset.i].name = inp.value)));
       $("scrRows").querySelectorAll("select[data-f]").forEach((sel) => sel.addEventListener("change", () => (scrDraft[sel.dataset.f].frame = sel.value)));
+      $("scrRows").querySelectorAll("input[data-na]").forEach((c) => c.addEventListener("change", () => (scrDraft[c.dataset.na].noalert = !c.checked)));
       $("scrRows").querySelectorAll("input[data-sq]").forEach((c) => c.addEventListener("change", () => (scrDraft[c.dataset.sq].winsq = c.checked)));
       $("scrRows").querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { scrDraft.splice(+b.dataset.del, 1); renderScreens(); }));
       $("scrRows").querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => copy(b.dataset.copy)));
     }
     $("btnAddScr").addEventListener("click", () => { scrDraft.push({ id: "", name: `${scrDraft.length + 1}번 화면` }); renderScreens(); });
     $("btnSaveScr").addEventListener("click", async () => {
-      const list = scrDraft.map((s) => ({ id: s.id, name: s.name.trim(), frame: s.frame || "full", winsq: !!s.winsq })).filter((s) => s.name);
+      const list = scrDraft.map((s) => ({ id: s.id, name: s.name.trim(), frame: s.frame || "full", winsq: !!s.winsq, noalert: !!s.noalert })).filter((s) => s.name);
       if (!list.length) { toast("화면이 하나는 있어야 해요"); return; }
       const removed = S.screens.filter((s) => !list.some((x) => x.id === s.id));
       if (removed.length && !confirm(`${removed.map((s) => s.name).join(", ")} 을(를) 지울까요? 그 PC는 화면을 다시 골라야 해요.`)) return;
-      await call({ action: "saveScreens", list });
+      await call({ action: "saveScreens", list, quiet: { from: $("qFrom").value, to: $("qTo").value } });
       scrDraft = null;
       renderScreens();
       toast("저장했어요");
