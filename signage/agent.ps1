@@ -11,7 +11,7 @@
 # Keep this file ASCII only: Windows PowerShell 5.1 reads files without BOM in the local code page.
 
 $ErrorActionPreference = 'Stop'
-$Ver = '5'
+$Ver = '6'
 $Server = $env:SG_URL
 $Screen = $env:SG_SCREEN
 $Key = $env:SG_KEY
@@ -254,6 +254,37 @@ function Click-Mark($k) {
   Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseReleased'; x = [double]$pt.x; y = [double]$pt.y; button = 'left'; clickCount = 1 } | Out-Null
   return $true
 }
+# Fill a field so it holds exactly $text. The browser may have filled a saved value already:
+# if it matches, leave it; otherwise empty the field first, type, and check the result.
+$FillJs = @'
+(function(k, t, mode){
+  var e = document.querySelector('[data-sgk=' + k + ']'); if (!e) return 'none';
+  var setv = function(v){
+    var d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value');
+    if (d && d.set) d.set.call(e, v); else e.value = v;
+    e.dispatchEvent(new Event('input', {bubbles: true})); e.dispatchEvent(new Event('change', {bubbles: true}));
+  };
+  if (mode === 'check') return e.value === t ? 'same' : 'diff';
+  if (mode === 'clear') { e.focus(); setv(''); if (e.select) e.select(); return e.value === '' ? 'empty' : 'left'; }
+  if (e.value !== t) { setv(t); return 'fixed'; }
+  return 'ok';
+})
+'@
+function Fill-Mark($k, $text) {
+  $t = ConvertTo-Json ([string]$text) -Compress
+  # a real click first: Chrome hides a saved value from the page until a person touches the field,
+  # and some sites keep the login button disabled until then
+  Click-Mark $k | Out-Null
+  Start-Sleep -Milliseconds 200
+  $r = Eval ($FillJs + "('" + $k + "'," + $t + ",'check')")
+  if ($r -eq 'none') { return 'none' }
+  if ($r -eq 'same') { return 'same' }
+  Eval ($FillJs + "('" + $k + "'," + $t + ",'clear')") | Out-Null
+  Cdp 'Input.insertText' @{ text = [string]$text } | Out-Null
+  Start-Sleep -Milliseconds 100
+  return (Eval ($FillJs + "('" + $k + "'," + $t + ",'fix')"))
+}
+
 function Type-Mark($k, $text) {
   $okf = Eval ("(function(){var e=document.querySelector('[data-sgk=" + $k + "]');if(!e)return false;e.focus();if(e.select)e.select();return true})()")
   if (-not $okf) { return $false }
@@ -280,9 +311,18 @@ function Auto-Step($act) {
       if (-not $c -or -not $g.ok) { return 'login-manual' }
       $since = ($now - $script:tLogin).TotalSeconds
       if ($since -lt 600) { if ($since -gt 40) { return 'login-fail' }; $script:fast = $true; return 'login-sent' }
-      Type-Mark 'user' $c.u | Out-Null
-      Type-Mark 'pass' $c.p | Out-Null
+      # already filled by the browser with the right values: just press login
+      Fill-Mark 'user' $c.u | Out-Null
+      Fill-Mark 'pass' $c.p | Out-Null
       Start-Sleep -Milliseconds 300
+      $offJs = "(function(){var b=document.querySelector('[data-sgk=login]');return !!(b&&(b.disabled||b.getAttribute('aria-disabled')==='true'))})()"
+      for ($i = 0; $i -lt 3 -and (Eval $offJs); $i++) {
+        # login still disabled: leave the field with Tab (some sites check on blur), then touch both fields again
+        Cdp 'Input.dispatchKeyEvent' @{ type = 'keyDown'; key = 'Tab'; code = 'Tab'; windowsVirtualKeyCode = 9 } | Out-Null
+        Cdp 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = 'Tab'; code = 'Tab'; windowsVirtualKeyCode = 9 } | Out-Null
+        Start-Sleep -Milliseconds 400
+        if (Eval $offJs) { Click-Mark 'user' | Out-Null; Start-Sleep -Milliseconds 200; Click-Mark 'pass' | Out-Null; Start-Sleep -Milliseconds 400 }
+      }
       Click-Mark 'login' | Out-Null
       $script:tLogin = $now; $script:fast = $true
       return 'login-sent'
