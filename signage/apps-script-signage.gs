@@ -90,6 +90,10 @@ function doPost(e) {
     if (d.action === "upChunk") return json(upChunk(d));
     if (d.action === "tgAdded") return json(tgAdded(d, who));
     if (d.action === "thumbs") return json(agentThumbs(d));
+    if (d.action === "recoverDrive") return json(withLock(() => recoverDrive()));
+    if (d.action === "backups") return json(listBackups());
+    if (d.action === "restoreBackup") return json(withLock(() => restoreBackup(d)));
+    if (d.action === "backupNow") return json(backupState(true));
     if (d.action === "tgRemove") return json(withLock(() => tgRemove(d)));
     if (d.action === "moveInto") return json(withLock(() => moveInto(d.src, d.dst)));
     if (d.action === "setSlot") return json(withLock(() => setSlot(d)));
@@ -117,24 +121,49 @@ function setup() {
 function props() { return PropertiesService.getScriptProperties(); }
 function cache() { return CacheService.getScriptCache(); }
 
+/**
+ * 큰 값 저장: 조각을 새 "세대" 이름으로 다 써 둔 뒤, 마지막에 목차(_meta) 하나만 바꿔서 한 번에 넘어감.
+ * 쓰는 도중에 다른 요청이 읽어도 예전 세대를 온전히 읽어요. (예전엔 읽다 깨지면 빈 설정으로 덮어써 버렸음)
+ */
 function saveBig(key, obj) {
   const s = JSON.stringify(obj);
   const p = props();
-  const old = Number(p.getProperty(key + "_n") || "0");
+  let meta = null;
+  try { meta = JSON.parse(p.getProperty(key + "_meta") || "null"); } catch (e) {}
+  const gen = ((meta && Number(meta.g)) || 0) + 1;
   const parts = {};
   let n = 0;
-  for (let i = 0; i < s.length; i += 2500) parts[key + "_" + n++] = s.slice(i, i + 2500);
-  parts[key + "_n"] = String(n);
+  for (let i = 0; i < s.length; i += 2500) parts[key + "_g" + gen + "_" + n++] = s.slice(i, i + 2500); // 한 값 9KB 제한 (한글 3바이트)
   p.setProperties(parts);
-  for (let i = n; i < old; i++) p.deleteProperty(key + "_" + i);
+  p.setProperty(key + "_meta", JSON.stringify({ g: gen, n: n, len: s.length }));
+  // 예전 세대·예전 방식 조각 정리
+  if (meta) for (let i = 0; i < Number(meta.n || 0); i++) p.deleteProperty(key + "_g" + meta.g + "_" + i);
+  const legacy = Number(p.getProperty(key + "_n") || "0");
+  if (legacy) { for (let i = 0; i < legacy; i++) p.deleteProperty(key + "_" + i); p.deleteProperty(key + "_n"); }
 }
-function loadBig(key, fallback) {
+/** 큰 값 읽기. 아예 없으면 undefined, 읽다 깨지면 몇 번 다시 읽고 그래도 안 되면 오류 (절대 빈 값으로 덮어쓰지 않게) */
+function loadBig(key) {
   const p = props();
-  const n = Number(p.getProperty(key + "_n") || "0");
-  if (!n) return fallback;
-  let s = "";
-  for (let i = 0; i < n; i++) s += p.getProperty(key + "_" + i) || "";
-  try { return JSON.parse(s); } catch (e) { return fallback; }
+  for (let t = 0; t < 4; t++) {
+    const all = p.getProperties();
+    let s = null;
+    if (all[key + "_meta"]) {
+      try {
+        const m = JSON.parse(all[key + "_meta"]);
+        s = "";
+        for (let i = 0; i < m.n; i++) s += all[key + "_g" + m.g + "_" + i] || "";
+        if (m.len && s.length !== m.len) s = null;
+      } catch (e) { s = null; }
+    } else {
+      const n = Number(all[key + "_n"] || "0");
+      if (!n) return undefined;
+      s = "";
+      for (let i = 0; i < n; i++) s += all[key + "_" + i] || "";
+    }
+    if (s !== null) { try { return JSON.parse(s); } catch (e) {} }
+    Utilities.sleep(300 * (t + 1));
+  }
+  throw new Error("state unreadable");
 }
 
 function getState() {
@@ -142,8 +171,8 @@ function getState() {
   if (c) {
     try { return JSON.parse(c); } catch (e) {}
   }
-  let st = loadBig("sg", null);
-  if (!st) {
+  let st = loadBig("sg"); // 읽다 깨지면 오류를 내고 끝 (빈 설정을 저장하지 않음)
+  if (st === undefined || st === null) {
     st = { rev: 1, screens: [], media: [], assign: {} };
     for (let i = 1; i <= DEFAULT_SCREENS; i++) st.screens.push({ id: "s" + i, name: i + "번 화면" });
     saveBig("sg", st);
@@ -289,7 +318,7 @@ function adminState() {
     if (t) seen[s.id] = { t: t, old: true };
   });
   return { ok: true, screens: st.screens, media: st.media, assign: st.assign, seen: seen, now: Date.now(), maxUploadMb: MAX_UPLOAD_MB, maxBigMb: MAX_BIG_MB,
-    tg: tgInfo(), schedules: st.schedules || [], slot: slotMedia(st) ? st.slot : "", agents: agentInfo(st), agentKey: agentKey(), qrdev: st.qrdev || {}, offQuiet: st.offQuiet || {}, clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
+    tg: tgInfo(), schedules: st.schedules || [], slot: slotMedia(st) ? st.slot : "", agents: agentInfo(st), agentKey: agentKey(), qrdev: st.qrdev || {}, offQuiet: st.offQuiet || {}, bkAt: Number(props().getProperty("sg_bk_at") || 0), clock: Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd HH:mm"), tz: TIMEZONE };
 }
 
 function screenIds(st, d) {
@@ -775,6 +804,87 @@ function saveFile(bytes, mime, type, name, replaceId) {
   return withLock(() => addMedia({ name: name.replace(/\.[^.]+$/, ""), type: type, url: driveUrl(type, fid), drive: fid }));
 }
 
+// ---------------------------------------------------------------------
+//  백업·되살리기
+//   - 설정 전체(화면·미디어 목록·예약·QR 단말)를 바뀌었을 때만 1시간마다 드라이브 "사이니지 미디어/백업" 폴더에 저장 (14일 보관)
+//   - 관리 페이지 › 화면 관리 › [백업에서 되살리기]
+//   - 미디어 › [드라이브에서 되살리기]: 목록에 없는 드라이브 파일을 미디어로 다시 넣음
+// ---------------------------------------------------------------------
+const BACKUP_DAYS = 14;
+function backupFolder() {
+  const root = getFolder();
+  const it = root.getFoldersByName("백업");
+  return it.hasNext() ? it.next() : root.createFolder("백업");
+}
+function backupState(force) {
+  const p = props(), c = cache();
+  if (!force && c.get("sg_bk_wait")) return { ok: true, skipped: true };
+  c.put("sg_bk_wait", "1", 3600);
+  const st = getState();
+  if (!force && p.getProperty("sg_bk_rev") === String(st.rev)) return { ok: true, skipped: true };
+  if (!st.media.length && !(st.schedules || []).length) return { ok: true, skipped: true }; // 빈 설정은 백업하지 않음
+  const f = backupFolder();
+  const name = "signage-backup-" + Utilities.formatDate(new Date(), TIMEZONE, "yyyy-MM-dd_HH-mm") + ".json";
+  f.createFile(name, JSON.stringify(st), "application/json");
+  p.setProperty("sg_bk_rev", String(st.rev));
+  p.setProperty("sg_bk_at", String(Date.now()));
+  const old = Date.now() - BACKUP_DAYS * 86400000;
+  const files = f.getFiles();
+  while (files.hasNext()) { const x = files.next(); if (x.getDateCreated().getTime() < old) x.setTrashed(true); }
+  return { ok: true, name: name };
+}
+function listBackups() {
+  const out = [];
+  const files = backupFolder().getFiles();
+  while (files.hasNext()) {
+    const x = files.next();
+    if (/^signage-backup-.*\.json$/.test(x.getName())) out.push({ id: x.getId(), name: x.getName(), t: x.getDateCreated().getTime(), size: x.getSize() });
+  }
+  out.sort((a, b) => b.t - a.t);
+  return { ok: true, backups: out.slice(0, 80) };
+}
+function restoreBackup(d) {
+  const files = backupFolder().getFiles();
+  let file = null;
+  while (files.hasNext()) { const x = files.next(); if (x.getId() === String(d.id || "")) { file = x; break; } }
+  if (!file) return { ok: false, error: "nobackup" };
+  let b;
+  try { b = JSON.parse(file.getBlob().getDataAsString()); } catch (e) { return { ok: false, error: "badbackup" }; }
+  if (!b || !Array.isArray(b.screens) || !Array.isArray(b.media) || !b.screens.length) return { ok: false, error: "badbackup" };
+  const cur = getState();
+  b.rev = Math.max(Number(cur.rev) || 1, Number(b.rev) || 1) + 1;
+  b.assign = b.assign || {};
+  Object.keys(b.assign).forEach((k) => (b.assign[k].rev = nextRev(b))); // 송출 화면이 새 내용으로 다시 불러오게
+  saveState(b);
+  return Object.assign(adminState(), { restored: file.getName() });
+}
+function recoverDrive() {
+  const st = getState();
+  const have = {};
+  st.media.forEach((m) => { if (m.drive) have[m.drive] = 1; });
+  const add = [];
+  const it = getFolder().getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    try { if (f.isTrashed()) continue; } catch (e) {}
+    const id = f.getId();
+    if (have[id]) continue;
+    const mime = String(f.getMimeType() || "");
+    const type = /^image\//.test(mime) ? "image" : /^video\//.test(mime) ? "video" : "";
+    if (!type) continue;
+    add.push({ id: id, type: type, name: String(f.getName()).replace(/\.[^.]+$/, ""), at: f.getDateCreated().getTime() });
+  }
+  let n = 0;
+  add.sort((a, b) => b.at - a.at).forEach((x) => {
+    if (st.media.length >= 300) return;
+    st.media.push({ id: newId("m", st.media), type: x.type, url: driveUrl(x.type, x.id), name: safe(x.name, 60) || "파일", drive: x.id, at: x.at });
+    n++;
+  });
+  st.media.sort((a, b) => (b.at || 0) - (a.at || 0));
+  if (n) saveState(st);
+  return Object.assign(adminState(), { recovered: n });
+}
+
 function getFolder() {
   const id = props().getProperty("sg_folder");
   if (id) {
@@ -1199,6 +1309,7 @@ function checkTelegram() {
 const TG_PULL_SEC = 8; // 송출 화면·관리 페이지가 물어올 때 텔레그램을 확인하는 최소 간격
 function tgCron() { // 1분마다 (아무 화면도 안 켜져 있을 때 대비)
   try { offWatch(); } catch (e) {}
+  try { backupState(false); } catch (e) {}
   tgPull(true);
 }
 

@@ -304,6 +304,7 @@
         </div>
         <div class="row" style="margin:4px 0 10px">
           <span style="flex:1"></span>
+          <button class="btn sm" id="btnRecover" title="사이니지 미디어 드라이브 폴더에 있는데 목록에 없는 사진·영상을 다시 넣어요">♻ 드라이브에서 되살리기</button>
           <button class="btn sm" id="btnClean" title="화면·예약에 안 쓰는 미디어를 골라 한 번에 지워요">🧹 안 쓰는 미디어 정리</button>
         </div>
         <div class="mgrid" id="mediaGrid"></div>
@@ -324,6 +325,7 @@
           </div>
           <div class="row" style="margin-top:12px">
             <button class="btn" id="btnAddScr">+ 화면 추가</button>
+            <button class="btn" id="btnBackups" title="설정(화면 이름·미디어 목록·예약)은 바뀔 때마다 1시간에 한 번 드라이브에 백업돼요">🗂 백업에서 되살리기</button>
             <span style="flex:1"></span>
             <button class="btn acc" id="btnSaveScr">저장</button>
           </div>
@@ -460,6 +462,14 @@
         <span style="flex:1"></span>
         <button class="btn danger" id="cleanGo">선택한 것 지우기</button>
       </div>
+    </div>
+  </div>
+  <div class="modal hidden" id="bkModal">
+    <div class="box" style="max-width:560px">
+      <div class="top"><h2>🗂 백업에서 되살리기</h2><button class="btn" id="bkClose">닫기</button></div>
+      <div class="note">화면 이름·미디어 목록·예약·QR 단말 설정이 바뀌면 1시간에 한 번 드라이브 "사이니지 미디어/백업" 폴더에 저장돼요 (14일 보관). 되살리면 지금 설정이 그 시점으로 바뀌어요.</div>
+      <div class="row" style="margin:10px 0"><button class="btn sm" id="bkNow">지금 백업하기</button></div>
+      <div id="bkList" class="cleanlist"></div>
     </div>
   </div>
   <div class="modal hidden" id="upModal">
@@ -1229,6 +1239,36 @@
       $("cleanModal").classList.remove("hidden");
     }
     $("btnClean").addEventListener("click", openClean);
+    $("btnRecover").addEventListener("click", async () => {
+      if (!confirm("드라이브 \"사이니지 미디어\" 폴더에 있는데 목록에 없는 사진·영상을 미디어로 다시 넣을까요?")) return;
+      $("btnRecover").disabled = true;
+      try {
+        const r = await call({ action: "recoverDrive" }, { timeout: 180000 });
+        toast(r.recovered ? `${r.recovered}개를 되살렸어요. 이름을 확인하고 화면에 다시 보내 주세요.` : "되살릴 파일이 없어요");
+      } catch (e) {}
+      $("btnRecover").disabled = false;
+    });
+    async function openBackups() {
+      $("bkList").innerHTML = '<div class="note">불러오는 중…</div>';
+      $("bkModal").classList.remove("hidden");
+      try {
+        const r = await call({ action: "backups" }, { timeout: 60000 });
+        $("bkList").innerHTML = r.backups.length ? r.backups.map((b) => `<label style="cursor:default"><span class="cn"><b>${new Date(b.t).toLocaleString("ko-KR")}</b><span class="note" style="margin:0">${Math.round(b.size / 1024)}KB</span></span><button class="btn sm" data-bk="${b.id}">이걸로 되살리기</button></label>`).join("")
+          : '<div class="note">아직 백업이 없어요. 서버를 새로 배포한 뒤부터 쌓여요.</div>';
+        $("bkList").querySelectorAll("button[data-bk]").forEach((btn) => btn.addEventListener("click", async () => {
+          if (!confirm("지금 설정을 이 백업으로 바꿀까요?")) return;
+          btn.disabled = true;
+          scrDraft = null;
+          try { await call({ action: "restoreBackup", id: btn.dataset.bk }, { timeout: 60000 }); toast("되살렸어요"); $("bkModal").classList.add("hidden"); }
+          catch (e) { btn.disabled = false; }
+        }));
+      } catch (e) { $("bkList").innerHTML = '<div class="note">불러오지 못했어요: ' + sgEsc(e.message || String(e)) + "</div>"; }
+    }
+    $("btnBackups").addEventListener("click", openBackups);
+    $("bkClose").addEventListener("click", () => $("bkModal").classList.add("hidden"));
+    $("bkNow").addEventListener("click", async () => {
+      try { await call({ action: "backupNow" }, { timeout: 60000 }); toast("백업했어요"); openBackups(); } catch (e) {}
+    });
     $("cleanClose").addEventListener("click", () => $("cleanModal").classList.add("hidden"));
     $("cleanAll").addEventListener("change", () => $("cleanList").querySelectorAll("input[data-cl]").forEach((c) => (c.checked = $("cleanAll").checked)));
     $("cleanGo").addEventListener("click", async () => {
