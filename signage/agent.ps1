@@ -11,7 +11,7 @@
 # Keep this file ASCII only: Windows PowerShell 5.1 reads files without BOM in the local code page.
 
 $ErrorActionPreference = 'Stop'
-$Ver = '8'
+$Ver = '9'
 $Server = $env:SG_URL
 $Screen = $env:SG_SCREEN
 $Key = $env:SG_KEY
@@ -110,6 +110,36 @@ function Shot {
   $r = Cdp 'Page.captureScreenshot' @{ format = 'jpeg'; quality = 40 }
   return @{ img = $r.data; w = [int]$script:vw; h = [int]$script:vh }
 }
+
+# small copy of the screen for the admin card (once a minute); on Windows shrunk with System.Drawing
+function Small-Jpeg($b64) {
+  try {
+    Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+    $src = New-Object IO.MemoryStream(, [Convert]::FromBase64String($b64))
+    $img = [System.Drawing.Image]::FromStream($src)
+    $max = 480
+    $k = [Math]::Min(1.0, $max / [double][Math]::Max($img.Width, $img.Height))
+    $w = [Math]::Max(1, [int]($img.Width * $k)); $h = [Math]::Max(1, [int]($img.Height * $k))
+    $bmp = New-Object System.Drawing.Bitmap($w, $h)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.DrawImage($img, 0, 0, $w, $h); $g.Dispose()
+    $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+    $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
+    $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]60)
+    $out = New-Object IO.MemoryStream
+    $bmp.Save($out, $enc, $ep); $bmp.Dispose(); $img.Dispose()
+    return [Convert]::ToBase64String($out.ToArray())
+  } catch {
+    if ($b64.Length -lt 90000) { return $b64 }   # no System.Drawing (tests off Windows): send only if already small
+    return ''
+  }
+}
+# a QR-like picture on the page: a visible, roughly square canvas / img / svg at least 120px wide
+$QrJs = "(function(){var l=document.querySelectorAll('canvas,img,svg,video');for(var i=0;i<l.length;i++){var r=l[i].getBoundingClientRect();if(r.width<120||r.height<120)continue;var q=r.width/r.height;if(q<0.75||q>1.33)continue;var s=getComputedStyle(l[i]);if(s.visibility==='hidden'||s.display==='none'||+s.opacity===0)continue;if(r.bottom<0||r.right<0||r.top>innerHeight||r.left>innerWidth)continue;return true}return false})()"
+$script:tThumb = [DateTime]::MinValue
+$script:noQrAt = [DateTime]::MinValue
+$script:tSelfReload = [DateTime]::MinValue
 
 # ---- what the admin page sent ----
 $script:made = ''   # tab this helper opened (for login), can be closed again
@@ -493,6 +523,19 @@ while ($true) {
       if ($need -ne $script:prevNeed) { $script:expAt = [DateTime]::MinValue; $script:prevNeed = $need }
       $st.exp = 0
       if (-not $need) { $st.exp = Login-Exp $script:site.url }
+      $isPrep = [bool]($script:prepTab -and $script:site.id -eq $script:prepTab)
+      if (-not $need -and -not $isPrep -and (-not $st.auto -or $st.auto -eq 'qr')) {
+        $qr = $false
+        try { $qr = [bool](Eval $QrJs) } catch {}
+        $st.qr = $qr
+        if ($qr) { $script:noQrAt = [DateTime]::MinValue }
+        elseif ($script:noQrAt -eq [DateTime]::MinValue) { $script:noQrAt = Get-Date }
+        elseif (((Get-Date) - $script:noQrAt).TotalSeconds -gt 60 -and ((Get-Date) - $script:tSelfReload).TotalMinutes -gt 5) {
+          # no QR for a minute: refresh the page once on our own (the server warns Telegram after two minutes)
+          $script:tSelfReload = Get-Date
+          try { Cdp 'Page.reload' $null | Out-Null } catch {}
+        }
+      } else { $script:noQrAt = [DateTime]::MinValue }
       if ($script:prepTab -and $script:site.id -eq $script:prepTab) {
         $st.prep = $true
         # logged in (or nothing this PC can do on its own): close the hidden tab, the login stays in Chrome
@@ -501,6 +544,15 @@ while ($true) {
       }
     }
     $body = @{ action = 'agent'; screen = $Screen; key = $Key; st = $st }
+    if ($target -and -not ($script:prepTab -and $target.id -eq $script:prepTab) -and ((Get-Date) - $script:tThumb).TotalSeconds -ge 60) {
+      $script:tThumb = Get-Date
+      try {
+        $big = (Shot).img; $tb = ''
+        try { $tb = Small-Jpeg $big } catch {}   # System.Drawing may be missing (tests off Windows)
+        if (-not $tb) { $r2 = Cdp 'Page.captureScreenshot' @{ format = 'jpeg'; quality = 12 }; if ($r2.data.Length -lt 90000) { $tb = $r2.data } }
+        if ($tb) { $body.thumb = @{ img = $tb } }
+      } catch {}
+    }
     if ($script:on -and $target -and -not ($script:prepTab -and $target.id -eq $script:prepTab)) {
       $sh = Shot
       if ($sh.img -ne $last -or ((Get-Date) - $lastSent).TotalSeconds -gt 50) {

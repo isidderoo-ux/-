@@ -74,6 +74,8 @@
     .prev.cover img, .prev.cover video { object-fit: cover; }
     .prev .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; color: #71717a; font-size: 14px; text-align: center; padding: 10px; gap: 4px; }
     .prev .ph b { font-size: 28px; }
+    .prev img.shot { background: #000; }
+    .prev .shotat { position: absolute; right: 8px; bottom: 8px; background: rgba(0,0,0,.6); color: #e4e4e7; font-size: 11px; padding: 2px 7px; border-radius: 8px; }
     .pill { position: absolute; left: 8px; top: 8px; background: rgba(24,24,27,.85); color: #fff; font-size: 12px; font-weight: 700; padding: 4px 9px 4px 8px; border-radius: 999px; display: flex; align-items: center; gap: 5px; }
     .pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
     .pill.off i { background: var(--bad); }
@@ -636,8 +638,23 @@
       const f = s.frame || "full";
       return `<div class="mon ${isPortrait(seen) ? "port" : "land"} ${f}"><div class="fr ${f === "square" ? "sq" : f === "wide" ? "wd" : ""}">${body}</div></div>`;
     }
+    // 원격 도우미가 1분마다 보내는 실제 PC 화면 (작은 사진)
+    const thumbs = {};
+    let thumbBusy = false;
+    async function syncThumbs() {
+      if (thumbBusy || !S) return;
+      const need = Object.keys(S.agents || {}).filter((id) => { const ag = S.agents[id]; return ag && ag.th && (!thumbs[id] || thumbs[id].t < ag.th); });
+      if (!need.length) return;
+      thumbBusy = true;
+      try {
+        const r = await call({ action: "thumbs", screens: need }, { quiet: true });
+        Object.assign(thumbs, r.thumbs || {});
+        renderHome();
+      } catch (e) {} finally { thumbBusy = false; }
+    }
     function renderHome() {
       if (!S) return;
+      syncThumbs();
       const on = S.screens.filter((s) => isOnline(s.id)).length;
       $("sumOnline").innerHTML = `${on}<small>/ ${S.screens.length}대 켜짐</small>`;
       const n = selected.size;
@@ -667,6 +684,9 @@
           }).join("");
         else if (!cur) body = `<div class="ph"><b>📺</b>대기 중</div>`;
         else body = thumbHtml(cur, true);
+        const th = thumbs[s.id], agx = (S.agents || {})[s.id];
+        if (th && agx && agentLive(agx) && online && Date.now() - th.t < 5 * 60000 && !a.off)
+          body = `<img class="shot" src="data:image/jpeg;base64,${th.img}" alt="" /><span class="shotat">PC 화면 · ${Math.max(0, Math.round((Date.now() - th.t) / 60000))}분 전</span>`;
         const what = a.off ? "검은 화면" : split ? SG_LAYOUTS[lay].name + " · " + SG_LAYOUTS[lay].zones.map((r, i) => { const m = (zs[i] || [])[zIdx(i)]; return m ? sgEsc(m.name) : "-"; }).join(" / ") : items.length ? sgEsc(items[curIdx] ? items[curIdx].name : items[0].name) + (items.length > 1 ? ` <span style="color:#a1a1aa">(${curIdx + 1}/${items.length})</span>` : "") : "보낸 내용 없음";
         const last = seen ? (online ? "지금 연결됨" : "마지막 접속 " + ago(seen.t)) : "아직 한 번도 안 켜짐";
         const err = (online && seen && seen.dl ? `<div class="line">⬇ <span>${sgEsc(seen.dl)}</span></div>` : "") +
@@ -944,6 +964,7 @@
       if (!ag.site) return "사이트 창 없음";
       if (ag.auto && AUTO_TEXT[ag.auto] && ag.auto !== "qr") return AUTO_TEXT[ag.auto];
       if (ag.prep) return ag.need ? "로그인 중" : "로그인됨";
+      if (ag.qr === false && !ag.need) return "QR이 안 보여요 — 화면을 확인하세요";
       const host = (ag.url || "").replace(/^https?:\/\//, "").split("/")[0];
       if (ag.need) return "로그인 필요 · " + host;
       const left = ag.exp ? ag.exp - (Date.now() + skew) : 0;
