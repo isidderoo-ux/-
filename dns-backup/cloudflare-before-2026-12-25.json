@@ -1,0 +1,72 @@
+[
+ {
+  "type": "A",
+  "name": "beommy.com",
+  "content": "185.199.110.153",
+  "proxied": true,
+  "ttl": 1
+ },
+ {
+  "type": "A",
+  "name": "beommy.com",
+  "content": "216.239.38.21",
+  "proxied": true,
+  "ttl": 1
+ },
+ {
+  "type": "A",
+  "name": "beommy.com",
+  "content": "216.239.32.21",
+  "proxied": true,
+  "ttl": 1
+ },
+ {
+  "type": "A",
+  "name": "beommy.com",
+  "content": "185.199.111.153",
+  "proxied": true,
+  "ttl": 1
+ },
+ {
+  "type": "A",
+  "name": "beommy.com",
+  "content": "216.239.34.21",
+  "proxied": true,
+  "ttl": 1
+ },
+ {
+  "type": "A",
+  "name": "beommy.com",
+  "content": "216.239.36.21",
+  "proxied": true,
+  "ttl": 1
+ },
+ {
+  "type": "A",
+  "name": "beommy.com",
+  "content": "185.199.109.153",
+  "proxied": true,
+  "ttl": 1
+ },
+ {
+  "type": "A",
+  "name": "beommy.com",
+  "content": "185.199.108.153",
+  "proxied": true,
+  "ttl": 1
+ },
+ {
+  "type": "A",
+  "name": "news.beommy.com",
+  "content": "188.166.225.177",
+  "proxied": true,
+  "ttl": 1
+ },
+ {
+  "type": "CNAME",
+  "name": "www.beommy.com",
+  "content": "ghs.google.com",
+  "proxied": true,
+  "ttl": 1
+ }
+]
