@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>실시간 투표 · 결과 레이스 사용 설명서</title>
+  <style>
+    :root { --ink: #1f2937; --soft: #6b7280; --line: #e5e7eb; --brand: #4f46e5; --bg: #f8fafc; --warn: #b45309; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.7; }
+    main { max-width: 860px; margin: 0 auto; padding: 32px 20px 80px; }
+    header { background: linear-gradient(135deg, #4f46e5, #db2777); color: #fff; padding: 40px 20px 34px; }
+    header .in { max-width: 860px; margin: 0 auto; }
+    header h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.3; }
+    header p { margin: 0; opacity: .92; }
+    nav { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 20px; margin: -18px 0 28px; position: relative; box-shadow: 0 4px 14px rgba(0,0,0,.05); }
+    nav b { display: block; margin-bottom: 4px; }
+    nav ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 28px; }
+    nav a { color: var(--brand); text-decoration: none; }
+    section { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 6px 24px 18px; margin-bottom: 20px; }
+    h2 { font-size: 21px; margin: 18px 0 8px; display: flex; gap: 10px; align-items: center; }
+    h2 .no { background: var(--brand); color: #fff; width: 30px; height: 30px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 15px; flex: none; }
+    h3 { font-size: 16.5px; margin: 18px 0 4px; }
+    ol, ul { padding-left: 22px; } li { margin: 3px 0; }
+    .btn { display: inline-block; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; border-radius: 8px; padding: 0 8px; font-size: .92em; white-space: nowrap; }
+    .tip, .warn { border-radius: 10px; padding: 10px 14px; margin: 12px 0; font-size: .95em; }
+    .tip { background: #ecfdf5; border: 1px solid #a7f3d0; }
+    .warn { background: #fffbeb; border: 1px solid #fde68a; color: #78350f; }
+    table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: .95em; }
+    th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+    th { background: #f3f4f6; white-space: nowrap; }
+    .links a { display: inline-block; margin: 4px 8px 4px 0; padding: 8px 14px; border-radius: 10px; background: var(--brand); color: #fff; text-decoration: none; font-weight: 600; }
+    .links a.sub { background: #fff; color: var(--brand); border: 1px solid #c7d2fe; }
+    .check li { list-style: none; margin-left: -20px; } .check li::before { content: "☐ "; color: var(--brand); }
+    code { background: #f3f4f6; border-radius: 5px; padding: 1px 6px; font-size: .92em; }
+    footer { text-align: center; color: var(--soft); font-size: 13px; margin-top: 30px; }
+    @media (max-width: 640px) { nav ol { columns: 1; } header h1 { font-size: 24px; } section { padding: 4px 16px 14px; } }
+    @media print { header { background: none; color: var(--ink); padding: 0 0 10px; } nav { box-shadow: none; margin: 10px 0; } section { break-inside: avoid; border: none; padding: 0; } .links { display: none; } body { background: #fff; } }
+  </style>
+</head>
+<body>
+  <header><div class="in">
+    <h1>🏆 실시간 투표 · 결과 레이스 사용 설명서</h1>
+    <p>QR로 휴대폰 투표를 받고, 결과를 큰 화면에서 레이스로 발표해요. 설치할 것은 없어요.</p>
+  </div></header>
+  <main>
+    <nav><b>목차</b><ol>
+      <li><a href="#s1">한눈에 보기</a></li>
+      <li><a href="#s2">준비물</a></li>
+      <li><a href="#s3">내 주제 만들기</a></li>
+      <li><a href="#s4">후보 입력 · 인원 수 바꾸기</a></li>
+      <li><a href="#s5">얼굴 사진 넣기</a></li>
+      <li><a href="#s6">QR 띄우고 투표 받기</a></li>
+      <li><a href="#s7">결과 발표하기</a></li>
+      <li><a href="#s8">다시 하기 · 주제 지우기</a></li>
+      <li><a href="#s9">🎲 랜덤 뽑기</a></li>
+      <li><a href="#s10">행사 전 점검표</a></li>
+      <li><a href="#s11">자주 묻는 질문</a></li>
+    </ol></nav>
+
+    <div class="links">
+      <a href="race.html">🏁 발표 화면 열기</a>
+      <a class="sub" href="draw.html">🎲 랜덤 뽑기 열기</a>
+    </div>
+
+    <section id="s1">
+      <h2><span class="no">1</span>한눈에 보기</h2>
+      <ol>
+        <li><b>발표 화면</b>에서 내 <b>주제</b>를 만들고 후보(2~10명)를 입력해요.</li>
+        <li><span class="btn">📱 QR 화면 열기</span> 화면을 큰 화면에 띄우면, 참가자가 휴대폰으로 찍고 <b>한 사람당 한 표</b>를 던져요.</li>
+        <li>투표가 끝나면 <span class="btn">🏁 투표 마감하고 결과 발표!</span>를 눌러요. 후보들이 약 20초 동안 레이스를 펼치고 1~3위를 발표해요.</li>
+      </ol>
+      <table>
+        <tr><th>화면</th><th>누가 · 어디서</th><th>하는 일</th></tr>
+        <tr><td>발표 화면</td><td>진행자 노트북 (큰 화면에 연결)</td><td>주제 만들기, 후보 수정, 사진, 결과 레이스</td></tr>
+        <tr><td>QR 화면</td><td>큰 화면</td><td>QR 코드와 실시간 참여 인원 표시</td></tr>
+        <tr><td>투표 화면</td><td>참가자 휴대폰</td><td>후보 보고 한 표 던지기 (앱 설치 없음)</td></tr>
+      </table>
+    </section>
+
+    <section id="s2">
+      <h2><span class="no">2</span>준비물</h2>
+      <ul>
+        <li><b>노트북</b> 한 대 (크롬 또는 엣지 권장)와 <b>프로젝터나 TV</b></li>
+        <li>참가자들의 <b>휴대폰 인터넷</b> (와이파이 또는 데이터)</li>
+        <li>관리자에게 받은 <b>만들기 코드</b> (주제를 새로 만들 때 한 번만 필요)</li>
+      </ul>
+      <div class="tip">💡 결과 레이스는 3D 그래픽이라 노트북 사양을 조금 타요. 행사에 쓸 노트북으로 미리 <span class="btn">🧪 연습</span>을 돌려 보세요. 느리면 <span class="btn">🎨 화질: 보통</span>이나 <b>2D 달리기</b>를 쓰면 돼요.</div>
+    </section>
+
+    <section id="s3">
+      <h2><span class="no">3</span>내 주제 만들기</h2>
+      <p>여러 팀이나 행사가 <b>동시에</b> 써도 섞이지 않도록 행사마다 <b>주제</b>를 하나씩 만들어요. 주제마다 투표 결과와 후보가 따로 저장돼요.</p>
+      <ol>
+        <li><a href="race.html">발표 화면</a>을 열고 맨 위 <span class="btn">➕ 새 주제</span>를 눌러요.</li>
+        <li>아래 칸을 채워요.
+          <table>
+            <tr><th>주제 제목</th><td>투표 화면 맨 위에 크게 보여요. 예: <i>최고의 장기자랑 팀을 뽑아주세요!</i></td></tr>
+            <tr><th>안내 문구 (선택)</th><td>제목 아래 작은 글씨예요. 예: <i>가장 멋진 팀 하나에 투표해 주세요</i></td></tr>
+            <tr><th>만들기 코드</th><td>관리자에게 받은 코드예요.</td></tr>
+            <tr><th>주제 비번</th><td><b>내가 새로 정하는 비번</b>이에요 (4글자 이상). 후보 수정, 초기화, 삭제에 필요하니 꼭 기억해 두세요.</td></tr>
+            <tr><th>후보 수</th><td>2~10명 (나중에 바꿀 수 있어요)</td></tr>
+          </table>
+        </li>
+        <li><span class="btn">만들기</span>를 누르면 내 주제로 바뀌고, 후보 입력 창이 바로 열려요.</li>
+      </ol>
+      <div class="tip">💡 주제를 만들면 주소창 끝에 <code>?t=abc123</code>이 붙어요. 이 주소를 <b>즐겨찾기</b>해 두면 다음에 바로 들어올 수 있어요. 맨 위 <b>주제</b> 목록에서 골라도 돼요.</div>
+      <div class="warn">⚠️ 주제 비번은 다른 사람이 내 주제를 고치거나 지우지 못하게 막는 비번이에요. 같이 진행하는 사람에게만 알려 주세요.</div>
+    </section>
+
+    <section id="s4">
+      <h2><span class="no">4</span>후보 입력 · 인원 수 바꾸기</h2>
+      <ol>
+        <li>아래쪽 <span class="btn">주제 비번</span> 칸에 비번을 넣어요.</li>
+        <li><span class="btn">✏️ 후보 수정</span>을 눌러요.</li>
+        <li>맨 위 <b>인원 수</b>에서 2~10명 중 고르면 줄이 늘거나 줄어요. 이미 쓴 내용은 그대로 남아요.</li>
+        <li>번호마다 <b>이름</b>(레이스 이름표), <b>제목</b>(선택), <b>소개</b>(선택, 투표 화면에 보여요)를 쓰고 <span class="btn">저장</span>을 눌러요.</li>
+      </ol>
+      <div class="warn">⚠️ 인원 수는 <b>투표를 시작하기 전에</b> 정해 두세요. 줄이면 빠지는 번호가 받은 표는 세지 않아요.</div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="no">5</span>얼굴 사진 넣기 (선택)</h2>
+      <ol>
+        <li>발표 화면의 후보 칸에서 <span class="btn">사진</span>을 눌러 사진 파일을 골라요.</li>
+        <li>얼굴이 동그라미 안에 들어오게 끌고 확대한 뒤 <span class="btn">저장</span>을 눌러요.</li>
+      </ol>
+      <p>사진을 넣으면 레이스 캐릭터 머리와 결과 화면에 그 얼굴이 나와요. 사진이 없으면 웃는 얼굴로 나와요.</p>
+      <div class="warn">⚠️ 사진은 인터넷에 올라가지 않고, <b>그 노트북의 그 브라우저에만</b> 저장돼요. 그래서 <b>결과를 띄울 노트북에서</b> 넣어야 해요. 참가자 휴대폰에는 사진이 보이지 않아요.</div>
+    </section>
+
+    <section id="s6">
+      <h2><span class="no">6</span>QR 띄우고 투표 받기</h2>
+      <ol>
+        <li>발표 화면에서 내 주제가 선택된 상태로 <span class="btn">📱 QR 화면 열기</span>를 눌러요.</li>
+        <li>새 창에 QR 코드가 뜨면 큰 화면에 띄워요. 아래에 <b>참여 인원</b>이 실시간으로 올라가요.</li>
+        <li>참가자는 휴대폰 카메라로 QR을 찍어요. 후보를 고르고 <b>투표하기</b>를 누르면 끝이에요.</li>
+      </ol>
+      <ul>
+        <li>한 휴대폰은 <b>한 번만</b> 투표할 수 있어요.</li>
+        <li>QR 코드는 주제마다 달라요. 다른 주제의 QR을 띄우지 않았는지 화면 제목으로 확인하세요.</li>
+        <li>QR을 인쇄해 붙이거나, 주소를 단체방에 보내도 돼요.</li>
+      </ul>
+    </section>
+
+    <section id="s7">
+      <h2><span class="no">7</span>결과 발표하기</h2>
+      <ol>
+        <li>발표 화면에서 <b>발표 방식</b>을 골라요.
+          <table>
+            <tr><th>🏎️ 3D 카트 레이스</th><td>바나나, 부스터가 나오는 한 바퀴 승부</td></tr>
+            <tr><th>🚀 3D 로켓 레이스</th><td>장애물을 피해 우주 결승선까지</td></tr>
+            <tr><th>🐎 3D 경마</th><td>한 바퀴 승부, 사진 판정까지</td></tr>
+            <tr><th>🏊 3D 수영 대회</th><td>풀 왕복 자유형</td></tr>
+            <tr><th>🛷 3D 눈썰매</th><td>눈 덮인 산을 쌩쌩 내려와요</td></tr>
+            <tr><th>🏃 3D 장애물 달리기</th><td>허들을 넘다가 꽈당!</td></tr>
+            <tr><th>🏃 2D 달리기</th><td>가벼운 버전 (느린 컴퓨터용)</td></tr>
+          </table>
+        </li>
+        <li><span class="btn">⛶ 전체 화면</span>을 켜요.</li>
+        <li><span class="btn">🏁 투표 마감하고 결과 발표!</span>를 누르면 투표가 닫히고 준비 화면이 나와요.</li>
+        <li><span class="btn">▶ 시작!</span>을 누르면 약 20초 동안 레이스가 펼쳐지고, 3위 → 2위 → 1위 순서로 발표해요.</li>
+      </ol>
+      <ul>
+        <li><span class="btn">↺ 다시 보기</span>로 같은 결과를 한 번 더 보여줄 수 있어요.</li>
+        <li>마감한 뒤 투표를 더 받으려면 비번을 넣고 <span class="btn">투표 다시 열기</span>를 눌러요.</li>
+        <li><span class="btn">🧪 연습 (가짜 결과)</span>는 실제 투표에 영향 없이 리허설할 때 써요.</li>
+      </ul>
+    </section>
+
+    <section id="s8">
+      <h2><span class="no">8</span>다시 하기 · 주제 지우기</h2>
+      <h3>🗑️ 투표 초기화</h3>
+      <p>비번을 넣고 <span class="btn">🗑️ 투표 초기화</span>를 누르면 <b>표만 0으로</b> 돌아가요. 후보는 그대로 남고, 모든 휴대폰이 다시 투표할 수 있어요. 리허설 뒤나 다음 회차 전에 쓰세요.</p>
+      <h3>주제 삭제</h3>
+      <p>행사가 끝나면 맨 위 <span class="btn">주제 삭제</span>로 지울 수 있어요. 주제 비번이 필요하고, <b>되돌릴 수 없어요</b>.</p>
+    </section>
+
+    <section id="s9">
+      <h2><span class="no">9</span>🎲 랜덤 뽑기 (경품 추첨 등)</h2>
+      <p>투표 없이 이름만 넣고 <b>탈락식으로</b> 당첨자를 뽑아요. 인터넷 서버를 쓰지 않아서 비번도 필요 없어요.</p>
+      <ol>
+        <li>발표 화면의 <span class="btn">🎲 랜덤 뽑기</span>를 누르거나 <a href="draw.html">뽑기 화면</a>을 열어요.</li>
+        <li>이름을 한 줄에 하나씩 넣어요 (최대 60명). 당첨 인원은 1~10명이에요.</li>
+        <li>시작하면 한 명씩 탈락하고, 마지막에 남은 사람이 당첨이에요. 20명 기준 약 20초 걸려요.</li>
+      </ol>
+      <p>모든 사람의 당첨 확률은 같아요 (브라우저의 보안용 난수를 써요).</p>
+    </section>
+
+    <section id="s10">
+      <h2><span class="no">10</span>행사 전 점검표</h2>
+      <ul class="check">
+        <li>내 주제를 만들고 주제 비번을 메모해 뒀다</li>
+        <li>인원 수와 후보 이름, 소개를 입력했다</li>
+        <li>결과를 띄울 노트북에서 얼굴 사진을 넣었다</li>
+        <li>그 노트북으로 <b>🧪 연습</b>을 끝까지 돌려 봤다 (소리, 속도, 화면 확인)</li>
+        <li>내 휴대폰으로 QR을 찍어 테스트 투표를 해 봤다</li>
+        <li>테스트가 끝난 뒤 <b>🗑️ 투표 초기화</b>를 눌렀다</li>
+        <li>행사 직전에 발표 화면을 <b>Ctrl+Shift+R</b>로 새로고침했다</li>
+      </ul>
+    </section>
+
+    <section id="s11">
+      <h2><span class="no">11</span>자주 묻는 질문</h2>
+      <h3>휴대폰에 바로 "투표 완료!"가 나와요.</h3>
+      <p>그 휴대폰은 이미 투표했어요. 한 휴대폰은 한 번만 투표할 수 있어요. 테스트 표를 지우려면 <b>🗑️ 투표 초기화</b>를 누르세요.</p>
+      <h3>"후보 수가 서버와 달라요"라는 안내가 떠요.</h3>
+      <p>발표 화면을 <b>Ctrl+Shift+R</b>로 새로고침하세요. 다른 노트북에서 인원 수를 바꾸면 이 안내가 떠요.</p>
+      <h3>사진이 사라졌어요.</h3>
+      <p>사진은 그 브라우저에만 저장돼요. 다른 노트북이나 다른 브라우저, 시크릿 창에서는 다시 넣어야 해요.</p>
+      <h3>레이스가 끊기거나 느려요.</h3>
+      <p><span class="btn">🎨 화질: 보통</span>으로 바꾸거나 <b>2D 달리기</b>를 고르세요. 노트북 충전기를 꽂으면 더 빨라져요.</p>
+      <h3>결과 화면에 표 수를 숨길 수 있나요?</h3>
+      <p>지금은 표 수와 비율이 함께 나와요. 숨기고 싶으면 관리자에게 요청하세요.</p>
+      <h3>투표 결과는 누가 볼 수 있나요?</h3>
+      <p>결과는 이 사이트 관리자의 구글 시트에 저장돼요. 다른 주제의 관리자는 내 주제를 고치거나 지울 수 없어요. 투표 화면은 검색에 나오지 않고, 주소를 아는 사람만 들어올 수 있어요.</p>
+      <h3>비번이나 만들기 코드를 잊어버렸어요.</h3>
+      <p>사이트 관리자에게 문의하세요. 관리자 번호로는 모든 주제를 관리할 수 있어요.</p>
+    </section>
+
+    <footer>문의: 이 설명서를 보내 준 행사 담당자에게 연락해 주세요.</footer>
+  </main>
+</body>
+</html>
