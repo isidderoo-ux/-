@@ -369,7 +369,8 @@
           <ol>
             <li>QR 인증 예약이 있으면 <b>30분 전부터</b> 각 PC가 화면 뒤에서 미리 로그인해요. 로그인이 유지 중이면 아무 알림 없이 끝나요.</li>
             <li>텔레그램에 <b>📩 ○○ PC가 인증번호를 요청했어요</b>가 오면, 휴대폰으로 받은 문자의 <b>숫자만</b> 봇에게 보내 주세요.</li>
-            <li>여러 PC가 차례로(단봉성전 광고판 → 홍보관 광고판 → 방송실 → 로비) 1분 넘게 간격을 두고 물어봐요.</li>
+            <li>여러 PC가 같이 로그인해야 하면 <b>한 대씩 차례로</b>(단봉성전 광고판 → 홍보관 광고판 → 방송실 → 로비) 해요. 앞 PC가 로그인을 다 마쳐야 다음 PC가 시작하고, 인증번호 요청은 1분 넘게 띄워요.</li>
+            <li>홈 카드에 미리 로그인 결과가 남아요 (✅ 됐어요 / 이미 로그인돼 있었어요 / ⚠ 못 했어요). 못 했으면 텔레그램에도 알려 줘요.</li>
             <li>문자가 안 오면 <b>[🔁 인증번호 다시 받기]</b>. 계속 막히면 <b>[🔑 원격 로그인]</b>으로 그 PC 화면을 보며 직접 로그인해요.</li>
             <li>고유번호·비밀번호는 홈 카드의 <b>[원격 로그인] › QR 자동 로그인</b>에서 저장해요. 각 PC 안에만 암호화돼 저장되고 서버에는 남지 않아요.</li>
           </ol>
@@ -805,7 +806,7 @@
           (online && seen && seen.err ? `<div class="line warn">⚠ <span>${sgEsc(seen.err)}</span></div>` : "");
         const res = seen && seen.w ? `${seen.w}×${seen.h}` : "";
         const ag = (S.agents || {})[s.id];
-        const rc = ag ? (agentPre(ag) ? `<div class="line">⏰ <span>${sgEsc(agentPre(ag))}</span></div>` : "") + `<div class="line ag${agentLive(ag) && ag.site && ag.need ? " warn" : ""}">🔑 <span>${sgEsc(agentText(ag) + ((S.qrdev || {})[s.id] ? " · " + S.qrdev[s.id] : ""))}</span></div><button class="btn sm rcb" data-rc="${s.id}">원격 로그인</button>` : "";
+        const rc = ag ? (agentPre(ag) ? `<div class="line ag${agentPre(ag).includes("⚠") ? " warn" : ""}">⏰ <span>${sgEsc(agentPre(ag))}</span></div>` : "") + `<div class="line ag${agentLive(ag) && ag.site && ag.need ? " warn" : ""}">🔑 <span>${sgEsc(agentText(ag) + ((S.qrdev || {})[s.id] ? " · " + S.qrdev[s.id] : ""))}</span></div><button class="btn sm rcb" data-rc="${s.id}">원격 로그인</button>` : "";
         return `<div class="scr ${selected.has(s.id) ? "sel" : ""}" data-id="${s.id}">
           <div class="prev ${a.fit === "cover" ? "cover" : ""}">${monWrap(s, seen, body)}${pill}<span class="chk">✓</span>${!split && items.length > 1 ? `<span class="count">${items.length}개 반복</span>` : ""}</div>
           <div class="nm">${sgEsc(s.name)} <small>${res}</small></div>
@@ -1065,11 +1066,20 @@
     // ---------------- 원격 로그인 ----------------
     function agentLive(ag) { return ag && Date.now() + skew - ag.t < 45000; }
     const AUTO_TEXT = { "login-sent": "자동 로그인 중", "login-fail": "자동 로그인 실패 — 고유번호·비밀번호를 확인하세요", "login-manual": "로그인 필요 (자동 로그인 정보 없음)",
-      "otp-turn": "다른 PC의 인증이 끝나길 기다리는 중", "otp-wait": "인증번호 기다리는 중 — 텔레그램에 문자 숫자를 보내 주세요", "otp-entered": "인증번호 넣는 중",
+      "otp-turn": "다른 PC의 로그인이 끝나길 기다리는 중", "login-turn": "차례 기다리는 중 — 다른 PC가 로그인하고 있어요", "otp-wait": "인증번호 기다리는 중 — 텔레그램에 문자 숫자를 보내 주세요", "otp-entered": "인증번호 넣는 중",
       "otp-bad": "인증번호가 맞지 않아요 — 다시 보내 주세요", "otp-expired": "인증 시간이 지났어요 — 텔레그램에서 [다시 받기]", "list-nodevice": "QR 단말이 정해지지 않았어요", qr: "QR 송출 중", error: "자동 로그인 중 오류" };
     /** 예약 전 미리 로그인 중이면 카드에 따로 한 줄 (뒤의 상태가 잘리지 않게) */
+    const PREP_RES = { ok: "✅ 됐어요", already: "✅ 이미 로그인돼 있었어요", fail: "⚠ 못 했어요 — 자동 로그인 실패", manual: "⚠ 못 했어요 — 자동 로그인 정보 없음",
+      open: "⚠ 예약 시각까지 못 끝냈어요", timeout: "⚠ 시간 안에 못 끝냈어요", end: "⚠ 중간에 멈췄어요", gone: "⚠ 로그인 탭이 닫혔어요" };
+    const PREP_STAGE = { login: "아이디·비밀번호 단계", method: "인증번호 받기 단계", otp: "인증번호 넣기 단계", list: "단말 고르기 단계" };
     function agentPre(ag) {
-      return ag && ag.prep && agentLive(ag) && ag.site ? `${ag.prepAt ? ag.prepAt + " " : ""}예약 전 미리 로그인` : "";
+      if (ag && ag.prep && agentLive(ag) && ag.site) return `${ag.prepAt ? ag.prepAt + " " : ""}예약 전 미리 로그인 중`;
+      const r = ag && ag.prepRes;
+      if (!r || !PREP_RES[r.res] || Date.now() + skew - r.t > 12 * 3600000) return "";
+      const hm = new Date(r.t).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+      const bad = PREP_RES[r.res][0] === "⚠";
+      const why = /-turn$/.test(r.auto || "") ? "다른 PC 로그인을 기다리다 멈춤" : PREP_STAGE[r.stage];
+      return `${r.occ.slice(11)} 미리 로그인: ${PREP_RES[r.res]}${bad && why ? ` (${why})` : ""} · ${hm}`;
     }
     function agentText(ag) {
       if (!agentLive(ag)) return "원격 도우미 꺼짐 · " + ago(ag.t);
