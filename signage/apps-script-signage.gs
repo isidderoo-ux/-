@@ -1025,8 +1025,8 @@ function prepResult(scr, r) {
  * 그 주소를 도우미에게 알려 줌. 도우미는 보이지 않는 뒤쪽 탭에서 미리 로그인해 두고, 예약 시각엔 QR이 바로 뜸.
  */
 const PREP_MIN = 30;
-function prepFor(st, sid) {
-  const p = nowParts(), f = nowParts(-PREP_MIN * 60000);
+function prepFor(st, sid, mins) {
+  const p = nowParts(), f = nowParts(-(mins || PREP_MIN) * 60000);
   const nowStr = p.date + " " + p.time, futStr = f.date + " " + f.time;
   const byId = {};
   st.media.forEach((m) => (byId[m.id] = m));
@@ -1348,6 +1348,7 @@ const TG_PULL_SEC = 8; // 송출 화면·관리 페이지가 물어올 때 텔�
 function tgCron() { // 1분마다 (아무 화면도 안 켜져 있을 때 대비)
   try { offWatch(); } catch (e) {}
   try { backupState(false); } catch (e) {}
+  try { qrDevWatch(); } catch (e) {}
   tgPull(true);
 }
 
@@ -1355,6 +1356,26 @@ function tgCron() { // 1분마다 (아무 화면도 안 켜져 있을 때 대비
  * PC 꺼짐 알림: 송출 화면이 OFF_MIN 분 넘게 연결이 없으면 텔레그램으로 알리고, 다시 켜지면 또 알림.
  * 화면 관리에서 화면마다 끌 수 있고, "알림 쉬는 시간"(예: 22:00~07:00)엔 보내지 않음 (그 뒤에도 꺼져 있으면 그때 보냄).
  */
+/**
+ * QR 단말명 빠짐 알림: 1시간 안에 로그인 사이트(별도 창) 예약이 있는데 그 PC의 QR 단말명이 비어 있으면
+ * 미리 로그인(30분 전)보다 먼저 텔레그램으로 알림. 예약 한 번에 한 번만.
+ */
+const QRDEV_WARN_MIN = 60;
+function qrDevWatch() {
+  if (!tgToken()) return;
+  const st = getState(), p = props();
+  st.screens.forEach((s) => {
+    if ((st.qrdev || {})[s.id]) return;
+    const b = prepFor(st, s.id, QRDEV_WARN_MIN);
+    if (!b) return;
+    const k = "qd_warn_" + s.id;
+    if (p.getProperty(k) === b.occ) return;
+    p.setProperty(k, b.occ);
+    tgBroadcast("⚠ " + s.name + " PC: " + b.occ.slice(11) + " QR 예약이 있는데 이 PC의 QR 단말명이 비어 있어요.\n" +
+      "이대로면 로그인한 뒤 [QR 송출]을 자동으로 못 눌러요. 아래 [원격 로그인]을 눌러 \"이 PC의 QR 단말\"을 넣어 주세요.",
+      [[{ text: "🔑 원격 로그인", web_app: { url: ADMIN_PAGE + "?rc=" + s.id } }]]);
+  });
+}
 const OFF_MIN = 10;
 function offWatch() {
   if (!tgToken()) return;
