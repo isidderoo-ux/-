@@ -936,6 +936,8 @@ function agentInfo(st) {
   st.screens.forEach((x) => {
     const v = got["ag_" + x.id];
     if (v) try { out[x.id] = JSON.parse(v); } catch (e) {}
+    const pr = props().getProperty("prep_res_" + x.id);
+    if (out[x.id] && pr) try { out[x.id].prepRes = JSON.parse(pr); } catch (e) {}
   });
   return out;
 }
@@ -963,6 +965,7 @@ function agentPoll(d) {
   } else if (prev.th) info.th = prev.th;
   c.put("ag_" + sid, JSON.stringify(info), 21600);
   agentNotify(scr, info);
+  prepResult(scr, s.prepRes);
   qrWatch(scr, info);
   const otpGo = otpTurn(scr, info, prev);
   const on = !!c.get("rc_on_" + sid);
@@ -986,6 +989,35 @@ function agentPoll(d) {
   }
   return { ok: true, on: on, inputs: inputs, every: AGENT_EVERY_SEC, otpGo: otpGo, device: (st.qrdev || {})[sid] || "",
     prep: prep ? prep.url : "", prepKey: prep ? prep.occ : "" };
+}
+
+/**
+ * 미리 로그인이 어떻게 끝났는지 기억해서 카드에 보여 주고, 못 끝냈으면 텔레그램으로 알림.
+ * ok 로그인됨 · already 이미 로그인돼 있었음 · fail 자동 로그인 실패 · manual 자동 로그인 정보 없음
+ * open 예약 시각까지 못 끝냄 · timeout 40분 안에 못 끝냄 · end/gone 중간에 멈춤
+ */
+const PREP_BAD = { fail: "자동 로그인이 안 됐어요", manual: "이 PC에 자동 로그인 정보가 없어요", open: "예약 시각까지 못 끝냈어요",
+  timeout: "시간 안에 못 끝냈어요", end: "중간에 멈췄어요", gone: "로그인 탭이 닫혔어요" };
+const PREP_STAGE = { login: "아이디·비밀번호 단계", method: "인증번호 받기 단계", otp: "인증번호 넣기 단계", list: "단말 고르기 단계" };
+const PREP_WAIT = { "login-turn": "다른 PC 로그인을 기다리다", "otp-turn": "다른 PC 로그인을 기다리다" };
+function prepResult(scr, r) {
+  if (!r || !r.key || !r.res) return;
+  const pr = { occ: safe(r.key, 20), res: safe(r.res, 12), stage: safe(r.stage, 12), auto: safe(r.auto, 20) };
+  if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(pr.occ)) return;
+  const p = props(), k = "prep_res_" + scr.id;
+  let old = null;
+  try { old = JSON.parse(p.getProperty(k) || "null"); } catch (e) {}
+  if (old && old.occ === pr.occ && old.res === pr.res) return;
+  pr.t = Date.now();
+  p.setProperty(k, JSON.stringify(pr));
+  if (!PREP_BAD[pr.res]) return;
+  p.deleteProperty("ag_need_" + scr.id); // 예약 시각에 다시 로그인할 때 알림이 다시 오도록
+  if (!tgToken()) return;
+  const at = pr.occ.slice(11);
+  tgBroadcast("⚠ " + scr.name + " PC: " + at + " 예약 전 미리 로그인을 끝내지 못했어요 — " + PREP_BAD[pr.res] + (PREP_WAIT[pr.auto] ? " (" + PREP_WAIT[pr.auto] + " 멈춤)" : PREP_STAGE[pr.stage] ? " (" + PREP_STAGE[pr.stage] + "에서 멈춤)" : "") + ".\n" +
+    (pr.res === "open" ? "지금 송출 창에서 이어서 로그인해요. 인증번호를 물어보면 숫자만 보내 주세요."
+      : "아래 [원격 로그인]으로 마무리하거나, " + at + "에 다시 로그인할 때 인증번호를 물어보면 숫자만 보내 주세요."),
+    [[{ text: "🔑 원격 로그인", web_app: { url: ADMIN_PAGE + "?rc=" + scr.id } }]]);
 }
 
 /**
@@ -1106,6 +1138,7 @@ const OTP_SEC = 600;
 // 여러 PC가 동시에 인증번호를 기다리면 이 순서로 (화면 ID: 관리 페이지 › 화면 관리). 없는 화면은 그 뒤에 화면 관리 순서로
 // s1 단봉성전 광고판 → s4 홍보관 광고판 → s2 단봉성전 방송실 → s3 단봉성전 로비
 const OTP_ORDER = ["s1", "s4", "s2", "s3"];
+const OTP_SETTLE_MS = 10 * 1000;
 const OTP_GAP_MS = 70 * 1000; // 사이트가 1분 안에 다시 요청하면 막아서, PC 사이 요청 간격을 70초 이상 둠
 /** 지금 차례를 기다리는 PC들 (30초 안에 "기다려요"라고 알린 PC) */
 function otpWaiting(sid, waiting) {
@@ -1113,8 +1146,9 @@ function otpWaiting(sid, waiting) {
   let w = {};
   try { w = JSON.parse(c.get("otp_waiting") || "{}"); } catch (e) {}
   const now = Date.now();
-  Object.keys(w).forEach((k) => { if (now - w[k] > 30000) delete w[k]; });
-  if (waiting) w[sid] = now; else delete w[sid];
+  // [처음 기다리기 시작한 때, 마지막으로 물은 때]
+  Object.keys(w).forEach((k) => { if (typeof w[k] === "number") w[k] = [w[k], w[k]]; if (now - w[k][1] > 30000) delete w[k]; });
+  if (waiting) w[sid] = [w[sid] ? w[sid][0] : now, now]; else delete w[sid];
   c.put("otp_waiting", JSON.stringify(w), 600);
   return w;
 }
@@ -1122,15 +1156,19 @@ function otpTurn(scr, info, prev) {
   const c = cache();
   const sid = scr.id;
   const turn = c.get("otp_turn");
-  const waiting = otpWaiting(sid, info.auto === "otp-turn");
-  const otpState = /^otp/.test(info.auto);
-  if (turn === sid && !otpState) {
-    c.remove("otp_turn"); // 인증을 마침 ("다시 로그인됐어요" 알림은 agentNotify 가 보냄)
+  // 로그인 차례: 한 PC가 아이디·비밀번호부터 인증번호까지 다 마쳐야 다음 PC가 시작 (같은 계정이 동시에 로그인하지 않게)
+  const asking = info.auto === "otp-turn" || info.auto === "login-turn";
+  const waiting = otpWaiting(sid, asking);
+  const holding = /^otp/.test(info.auto) || info.auto === "login-turn" || info.auto === "login-sent";
+  if (turn === sid && !holding) {
+    c.remove("otp_turn"); // 로그인을 마침 (또는 실패) → 다음 PC 차례 ("다시 로그인됐어요" 알림은 agentNotify 가 보냄)
     return false;
   }
-  if (info.auto === "otp-turn" && (!turn || turn === sid)) {
+  if (asking && (!turn || turn === sid)) {
     if (turn !== sid && Date.now() - Number(c.get("otp_last") || 0) < OTP_GAP_MS) return false; // 앞 요청과 70초 띄우기
     if (turn !== sid) {
+      // 막 기다리기 시작했으면 다른 PC들도 줄을 설 수 있게 잠깐 기다림 (먼저 물은 PC가 아니라 순서대로)
+      if (Date.now() - waiting[sid][0] < OTP_SETTLE_MS) return false;
       // 여러 PC가 같이 기다리면 OTP_ORDER 순서로 (없는 화면은 화면 관리 순서로 그 뒤에)
       const order = OTP_ORDER.concat(getState().screens.map((x) => x.id).filter((id) => OTP_ORDER.indexOf(id) < 0));
       const first = Object.keys(waiting).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0];
