@@ -1285,6 +1285,8 @@ function rcStop(d) {
 //   - 화면 상태 보기, 화면 끄기, 새로 고침, 미디어 골라 띄우기도 버튼으로.
 //   - 채팅 아래 [관리] 버튼은 관리 페이지를 텔레그램 안에서 엽니다 (번호 입력 없이).
 //   - 봇은 "/login 관리자번호" 로 등록한 사람만 쓸 수 있어요. (관리 페이지 › PC 설치에서 해제)
+//   - 출결봇이 보낸 전도단 QR은 미디어 "전도단 QR"에 자동으로 들어갑니다.
+//     signage/attend-qr.gs 를 Apps Script 에 새 파일로 추가해 주세요. (이 파일만 다시 붙여넣을 땐 그대로 두면 됩니다)
 //   - 텔레그램이 이 서버로 직접 보내는 방식(웹훅)은 Apps Script 응답 방식(302) 때문에 실패로 처리돼서,
 //     서버가 텔레그램에 새 메시지를 물어보는 방식으로 받아요.
 //     송출 화면·관리 페이지가 켜져 있으면 몇 초(약 8초) 안에, 다 꺼져 있어도 1분 안에 처리돼요.
@@ -1498,6 +1500,7 @@ function tgEdit(chat, msgId, text, kb) {
 
 function tgOnMessage(m) {
   if (!m.chat || m.chat.type !== "private" || !m.from) return; // 1:1 채팅만
+  if (m.from.is_bot) return tgOnAttendBot(m); // 출결봇의 QR 받기, 다른 봇은 무시 (signage/attend-qr.gs)
   const chat = m.chat.id;
   const uid = String(m.from.id);
   const text = String(m.text || "").trim();
