@@ -77,6 +77,12 @@
     <h2>소속별 인원</h2>
     <div class="grp" id="groups"></div>
 
+    <h2>결과 내려받기</h2>
+    <div class="box">
+      <button id="xlsx" type="button" style="width:100%">엑셀 파일 다운로드</button>
+      <p class="note" id="xlsxNote">위에서 고른 소속·지역·구역에 해당하는 응답을 이름, 유형, 칸별 점수, 1~81번 답과 함께 엑셀(.xlsx)로 받습니다.</p>
+    </div>
+
     <div class="row" style="margin-top:22px">
       <button class="ghost" id="reload" type="button">새로고침</button>
       <button class="ghost" id="logout" type="button">나가기</button>
@@ -175,6 +181,60 @@
   $("fd").onchange = () => { fillFilters(); render(); };
   $("fr").onchange = render;
   $("reload").onclick = load;
+
+  // ===== 엑셀 다운로드 (Apps Script "export" 기능 필요) =====
+  const XLSX_SRC = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
+  function loadXlsx() {
+    if (window.XLSX) return Promise.resolve();
+    return new Promise((ok, fail) => {
+      const s = document.createElement("script");
+      s.src = XLSX_SRC; s.onload = ok; s.onerror = () => fail(new Error("엑셀 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요."));
+      document.head.appendChild(s);
+    });
+  }
+  $("xlsx").onclick = async () => {
+    const btn = $("xlsx"), note = $("xlsxNote"), label = btn.textContent;
+    btn.disabled = true; btn.textContent = "준비하는 중…";
+    try {
+      const [out] = await Promise.all([
+        fetch(window.SAVE_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "export", password: pw }),
+        }).then((r) => r.json()),
+        loadXlsx(),
+      ]);
+      if (!out.ok) {
+        throw new Error(out.error === "invalid"
+          ? "Apps Script가 예전 버전이에요. apps-script-survey.gs 를 붙여넣고 새 버전으로 다시 배포해 주세요."
+          : ERR[out.error] || "받지 못했어요. (" + out.error + ")");
+      }
+      const g = $("fg").value, d = $("fd").value, r = $("fr").value;
+      // 열 순서: 제출일시 | 소속 | 지역 | 구역 | 이름 | …
+      const list = out.rows.filter((x) => (!g || x[1] === g) && (!d || x[2] === d) && (!r || x[3] === r));
+      if (!list.length) throw new Error("고른 조건에 해당하는 응답이 없어요.");
+      const ws = XLSX.utils.aoa_to_sheet([out.headers].concat(list.map((row) =>
+        row.map((v, i) => (i >= 7 && v !== "" && !isNaN(v) ? Number(v) : v)))));   // 점수·답은 숫자로
+      ws["!cols"] = out.headers.map((h, i) => ({ wch: i === 0 ? 19 : i < 5 ? 8 : i < 7 ? 16 : i < 16 ? 10 : 5 }));
+      ws["!freeze"] = { xSplit: 5, ySplit: 1 };
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "응답");
+      const now = new Date(), p2 = (n) => String(n).padStart(2, "0");
+      const tag = [g, d && d + "지역", r && r + "구역"].filter(Boolean).join("_");
+      const blob = new Blob([XLSX.write(wb, { bookType: "xlsx", type: "array" })],
+        { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `설문결과_${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}${tag ? "_" + tag : ""}.xlsx`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      note.textContent = `${list.length}명의 응답을 내려받았어요.`;
+    } catch (e) {
+      note.textContent = e.message.startsWith("Failed") ? "인터넷 연결을 확인해 주세요." : e.message;
+    } finally {
+      btn.disabled = false; btn.textContent = label;
+    }
+  };
   $("logout").onclick = () => { sessionStorage.removeItem("survey_admin_pw"); pw = ""; $("pw").value = ""; $("view").hidden = true; $("login").hidden = false; };
   if (pw) load();
 }

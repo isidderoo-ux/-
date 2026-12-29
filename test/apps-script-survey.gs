@@ -36,6 +36,7 @@ function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
     if (d.action === "stats") return json(stats(d));
+    if (d.action === "export") return json(exportAll(d));
     const answers = d.answers;
     if (GROUPS.indexOf(d.group) < 0 || !d.name || !Array.isArray(answers) || answers.length !== N ||
         !answers.every((v) => v >= 1 && v <= 5 && Math.floor(v) === v)) {
@@ -60,7 +61,7 @@ function doPost(e) {
 
 // 브라우저로 웹 앱 주소(…/exec)를 열면 배포 상태를 보여줌 (배포 확인용)
 function doGet() {
-  return json({ ok: true, app: "survey", version: 4, groups: GROUPS });
+  return json({ ok: true, app: "survey", version: 5, groups: GROUPS });
 }
 
 function getSheet() {
@@ -100,6 +101,15 @@ function stats(d) {
     });
   }
   return { ok: true, rows: rows };
+}
+
+// 관리자 엑셀 다운로드용: 비밀번호가 맞으면 "응답" 탭 전체(머리글 포함)를 돌려줌
+function exportAll(d) {
+  const error = checkPassword(d);
+  if (error) return { ok: false, error: error };
+  const sheet = getSheet();
+  const values = sheet.getDataRange().getDisplayValues();
+  return { ok: true, headers: values[0] || [], rows: values.slice(1) };
 }
 
 /** 비밀번호 확인. 틀리면 오류 코드, 맞으면 null. 10번 연속 틀리면 10분 잠금 */
